@@ -342,8 +342,9 @@ struct AlarmTab: View {
                                         minute: shiftBinding(shift, \.alarmMinute),
                                         enabled: shiftBinding(shift, \.alarmEnabled),
                                         dayOffset: Binding(
-                                            get: { shift.dayOffset },
-                                            set: { var u = shift; u.alarmDayOffset = $0
+                                            get: { liveShift(shift.id)?.dayOffset ?? shift.dayOffset },
+                                            set: { guard var u = liveShift(shift.id) else { return }
+                                                   u.alarmDayOffset = $0
                                                    store.updateDefaultShift(u); autoReschedule() }),
                                         soundName: shiftBinding(shift, \.soundName),
                                         soundLabel: shiftBinding(shift, \.soundLabel),
@@ -370,10 +371,16 @@ struct AlarmTab: View {
         Task { await scheduler.reschedule(config: store.config,
                                           alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
     }
+    /// 按 id 读 store 里的实时班次。不能用 ForEach 捕获的快照：
+    /// 选铃声会连写 soundName+soundLabel 两次，用快照第二次会把第一次冲掉。
+    private func liveShift(_ id: UUID) -> ShiftType? {
+        store.config.shifts.first { $0.id == id }
+    }
     private func shiftBinding<T>(_ shift: ShiftType,
                                  _ keyPath: WritableKeyPath<ShiftType, T>) -> Binding<T> {
-        Binding(get: { shift[keyPath: keyPath] },
-                set: { var u = shift; u[keyPath: keyPath] = $0
+        Binding(get: { liveShift(shift.id)?[keyPath: keyPath] ?? shift[keyPath: keyPath] },
+                set: { guard var u = liveShift(shift.id) else { return }
+                       u[keyPath: keyPath] = $0
                        store.updateDefaultShift(u); autoReschedule() })
     }
 }
