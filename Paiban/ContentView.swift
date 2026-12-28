@@ -7,7 +7,7 @@ struct ContentView: View {
     @StateObject private var scheduler = AlarmScheduler()
     var body: some View {
         TabView {
-            CalendarTab(store: store)
+            CalendarTab(store: store, scheduler: scheduler)
                 .tabItem { Label("日历", systemImage: "calendar") }
             AlarmTab(store: store, scheduler: scheduler)
                 .tabItem { Label("闹钟", systemImage: "alarm") }
@@ -15,6 +15,10 @@ struct ContentView: View {
                 .tabItem { Label("我的", systemImage: "person") }
         }
         .tint(brandBlue)
+        .task {
+            await scheduler.reschedule(config: store.config,
+                                       alarmsOn: store.defaultPlan?.alarmsOn ?? true)
+        }
     }
 }
 
@@ -37,6 +41,7 @@ private struct EmptyGuide: View {
 
 struct CalendarTab: View {
     @ObservedObject var store: ShiftStore
+    @ObservedObject var scheduler: AlarmScheduler
     @State private var monthOffset = 0
     @State private var selected = Calendar.current.startOfDay(for: Date())
 
@@ -149,6 +154,10 @@ struct CalendarTab: View {
         }
     }
 
+    private func autoReschedule() {
+        Task { await scheduler.reschedule(config: store.config,
+                                          alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
+    }
     private func lunarText(_ date: Date) -> String {
         let lunar = Calendar(identifier: .chinese)
         let d = lunar.component(.day, from: date)
@@ -182,17 +191,17 @@ struct CalendarTab: View {
             }
             Menu {
                 ForEach(store.config.shifts) { s in
-                    Button(s.name) { store.setOverride(s.id, on: selected) }
+                    Button(s.name) { store.setOverride(s.id, on: selected); autoReschedule() }
                 }
                 if overridden {
-                    Button("恢复周期班次", role: .destructive) { store.setOverride(nil, on: selected) }
+                    Button("恢复周期班次", role: .destructive) { store.setOverride(nil, on: selected); autoReschedule() }
                 }
             } label: {
                 Label("改这一天的班次", systemImage: "pencil")
                     .frame(maxWidth: .infinity).padding(.vertical, 10)
                     .background(brandBlue.opacity(0.12)).cornerRadius(10)
             }
-            Text("改完记得去「闹钟」页重新排闹钟。").font(.caption).foregroundStyle(.secondary)
+            Text("改完闹钟会自动更新。").font(.caption).foregroundStyle(.secondary)
         }.padding()
     }
 }
@@ -220,17 +229,14 @@ struct AlarmTab: View {
                                         .labelsHidden().disabled(!shift.alarmEnabled)
                                     Toggle("", isOn: Binding(
                                         get: { shift.alarmEnabled },
-                                        set: { var u = shift; u.alarmEnabled = $0; store.updateDefaultShift(u) }))
+                                        set: { var u = shift; u.alarmEnabled = $0; store.updateDefaultShift(u); autoReschedule() }))
                                         .labelsHidden()
                                 }
                             }
                         }
                         Section {
-                            Button("按排班排未来36天真闹钟") {
-                                Task { await scheduler.reschedule(config: store.config, alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
-                            }.font(.headline)
                             Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
-                            Text("改了班次、周期或闹钟时间后，点上面重新排。至少每36天打开一次续排。")
+                            Text("闹钟会根据排班自动更新，改了时间或开关不用手动操作。")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -241,14 +247,11 @@ struct AlarmTab: View {
             .toolbarBackground(brandBlue, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
             .toolbarColorScheme(.dark, for: .navigationBar)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        Task { await scheduler.reschedule(config: store.config, alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
-                    } label: { Image(systemName: "plus").foregroundStyle(.white) }
-                }
-            }
         }
+    }
+    private func autoReschedule() {
+        Task { await scheduler.reschedule(config: store.config,
+                                          alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
     }
     private func timeBinding(_ shift: ShiftType) -> Binding<Date> {
         Binding(
@@ -262,6 +265,7 @@ struct AlarmTab: View {
                 u.alarmHour = c.hour ?? 7
                 u.alarmMinute = c.minute ?? 0
                 store.updateDefaultShift(u)
+                autoReschedule()
             })
     }
 }
@@ -299,12 +303,6 @@ struct MineTab: View {
                                 ForEach(others) { planRow($0) }
                             }
                         }
-                        Section {
-                            Button("按默认方案排未来36天真闹钟") {
-                                Task { await scheduler.reschedule(config: store.config, alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
-                            }.font(.headline)
-                            Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
-                        }
                     }
                     .listStyle(.insetGrouped)
                 }
@@ -323,7 +321,7 @@ struct MineTab: View {
             }
             .navigationDestination(isPresented: $showEditor) {
                 if let plan = editingPlan {
-                    PlanEditor(store: store, plan: plan)
+                    PlanEditor(store: store, scheduler: scheduler, plan: plan)
                 }
             }
         }
@@ -337,7 +335,7 @@ struct MineTab: View {
     private func planRow(_ plan: ShiftPlan) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(plan.name) (周期\(plan.cycleDays)天，班组：\(plan.teams.count))")
+                Text("\(plan.name) (周期\(plan.cycleDays)天)")
                     .font(.body)
                 Text("公司名称：\(plan.company)").foregroundStyle(.secondary).font(.subheadline)
                 Text("标签：\(plan.tags)").foregroundStyle(.secondary).font(.subheadline)
@@ -346,7 +344,7 @@ struct MineTab: View {
             VStack(alignment: .trailing, spacing: 10) {
                 Text("周期排班").foregroundStyle(.secondary).font(.subheadline)
                 Button {
-                    store.setDefault(id: plan.id)
+                    store.setDefault(id: plan.id); Task { await scheduler.reschedule(config: store.config, alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
                 } label: {
                     Image(systemName: plan.isDefault ? "star.fill" : "star")
                         .foregroundStyle(plan.isDefault ? .yellow : .secondary)
@@ -357,7 +355,7 @@ struct MineTab: View {
         .contentShape(Rectangle())
         .onTapGesture { editingPlan = plan; showEditor = true }
         .swipeActions(edge: .trailing) {
-            Button("删除", role: .destructive) { store.deletePlan(id: plan.id) }
+            Button("删除", role: .destructive) { store.deletePlan(id: plan.id); Task { await scheduler.reschedule(config: store.config, alarmsOn: store.defaultPlan?.alarmsOn ?? true) } }
         }
     }
 }
@@ -366,14 +364,31 @@ struct MineTab: View {
 
 struct PlanEditor: View {
     @ObservedObject var store: ShiftStore
+    @ObservedObject var scheduler: AlarmScheduler
     @Environment(\.dismiss) private var dismiss
     @State private var draft: ShiftPlan
     @State private var showMore = false
     @State private var errorText: String?
+    /// 选了「自定义」（或已有非下拉班次名如白班）的天，显示输入框
+    @State private var customDayIDs: Set<UUID>
 
-    init(store: ShiftStore, plan: ShiftPlan) {
+    static let presetNames = ["中班", "早班", "夜班", "休班"]
+
+    init(store: ShiftStore, scheduler: AlarmScheduler, plan: ShiftPlan) {
         self.store = store
-        _draft = State(initialValue: plan)
+        self.scheduler = scheduler
+        // 旧数据兼容：多个规则组合并成一条逐天序列，应用次数按 1 处理
+        var normalized = plan
+        let allDays = plan.ruleGroups.flatMap { $0.days }
+        var group = plan.ruleGroups.first ?? RuleGroup()
+        group.days = allDays.isEmpty ? [DayRule()] : allDays
+        group.applyCount = 1
+        normalized.ruleGroups = [group]
+        _draft = State(initialValue: normalized)
+        _customDayIDs = State(initialValue: Set(group.days.filter {
+            let n = $0.name.trimmingCharacters(in: .whitespaces)
+            return !n.isEmpty && !Self.presetNames.contains(n)
+        }.map(\.id)))
     }
 
     var body: some View {
@@ -387,21 +402,6 @@ struct PlanEditor: View {
             ForEach($draft.ruleGroups) { $group in
                 Section {
                     HStack {
-                        requiredLabel("规则组设置")
-                        Spacer()
-                        if draft.ruleGroups.count > 1 {
-                            Button {
-                                draft.ruleGroups.removeAll { $0.id == group.id }
-                            } label: {
-                                Image(systemName: "xmark.circle").foregroundStyle(.secondary)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    requiredRow("规则组名称") {
-                        TextField("请输入规则组名称", text: $group.name)
-                            .multilineTextAlignment(.center)
-                    }
-                    HStack {
                         requiredLabel("周期设置")
                         Spacer()
                         Button { setDayCount($group, group.days.count - 1) } label: {
@@ -413,72 +413,49 @@ struct PlanEditor: View {
                         }.buttonStyle(.plain).disabled(group.days.count >= 31)
                     }
                     ForEach(Array($group.days.enumerated()), id: \.element.id) { i, $day in
-                        HStack(spacing: 8) {
-                            Text("第\(i + 1)天").frame(width: 52, alignment: .leading)
-                            TextField("输入班次名称", text: $day.name)
-                                .multilineTextAlignment(.center)
-                                .padding(.vertical, 6)
-                                .overlay(RoundedRectangle(cornerRadius: 4)
-                                    .stroke(Color(.systemGray4)))
-                            DatePicker("", selection: dayTimeBinding($day),
-                                       displayedComponents: .hourAndMinute)
-                                .labelsHidden()
-                            Toggle("", isOn: $day.alarmEnabled).labelsHidden()
+                        VStack(spacing: 6) {
+                            HStack(spacing: 8) {
+                                Text("第\(i + 1)天").frame(width: 52, alignment: .leading)
+                                Menu {
+                                    ForEach(Self.presetNames, id: \.self) { name in
+                                        Button(name) {
+                                            day.name = name
+                                            customDayIDs.remove(day.id)
+                                        }
+                                    }
+                                    Button("自定义") {
+                                        if Self.presetNames.contains(day.name) { day.name = "" }
+                                        customDayIDs.insert(day.id)
+                                    }
+                                } label: {
+                                    HStack(spacing: 4) {
+                                        Text(day.name.isEmpty ? "选择班次" : day.name)
+                                            .foregroundStyle(day.name.isEmpty ? .secondary : .primary)
+                                        Image(systemName: "chevron.up.chevron.down")
+                                            .font(.caption).foregroundStyle(.secondary)
+                                    }
+                                    .frame(maxWidth: .infinity)
+                                    .padding(.vertical, 6)
+                                    .overlay(RoundedRectangle(cornerRadius: 4)
+                                        .stroke(Color(.systemGray4)))
+                                }
+                                DatePicker("", selection: dayTimeBinding($day),
+                                           displayedComponents: .hourAndMinute)
+                                    .labelsHidden()
+                                Toggle("", isOn: $day.alarmEnabled).labelsHidden()
+                            }
+                            if customDayIDs.contains(day.id) {
+                                HStack(spacing: 8) {
+                                    Spacer().frame(width: 52)
+                                    TextField("输入自定义班次名称", text: $day.name)
+                                        .multilineTextAlignment(.center)
+                                        .padding(.vertical, 6)
+                                        .overlay(RoundedRectangle(cornerRadius: 4)
+                                            .stroke(Color(.systemGray4)))
+                                }
+                            }
                         }
                     }
-                    HStack {
-                        requiredLabel("应用次数")
-                        Spacer()
-                        Stepper("\(group.applyCount)次", value: $group.applyCount, in: 1...12)
-                            .fixedSize()
-                    }
-                }
-            }
-            Section {
-                Button {
-                    draft.ruleGroups.append(RuleGroup())
-                } label: {
-                    HStack { Spacer()
-                        Label("添加规则组", systemImage: "plus.circle")
-                            .foregroundStyle(.primary)
-                        Spacer() }
-                }
-            }
-            ForEach($draft.teams) { $team in
-                Section {
-                    HStack {
-                        requiredLabel("我的班组")
-                        Image(systemName: "star.fill").foregroundStyle(.yellow)
-                        Spacer()
-                        if draft.teams.count > 1 {
-                            Button {
-                                draft.teams.removeAll { $0.id == team.id }
-                            } label: {
-                                Image(systemName: "xmark.circle").foregroundStyle(.secondary)
-                            }.buttonStyle(.plain)
-                        }
-                    }
-                    requiredRow("班组名称") {
-                        TextField("请输入班组名称", text: $team.name)
-                            .multilineTextAlignment(.center)
-                    }
-                    HStack {
-                        Text("参与人员")
-                        Spacer()
-                        TextField("选择人员", text: $team.members)
-                            .multilineTextAlignment(.trailing)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-            }
-            Section {
-                Button {
-                    draft.teams.append(ShiftTeam())
-                } label: {
-                    HStack { Spacer()
-                        Label("其他班组设置", systemImage: "plus.circle")
-                            .foregroundStyle(.primary)
-                        Spacer() }
                 }
             }
             Section {
@@ -529,7 +506,7 @@ struct PlanEditor: View {
                     }
                     DatePicker("周期起点（第1天）", selection: anchorBinding,
                                displayedComponents: .date)
-                    Text("周期起点对应规则组第 1 天，日历按此往前后推算；班次旁的开关控制该班次是否响闹钟，时间为闹钟时间。")
+                    Text("周期起点对应第 1 天，日历按此往前后推算；班次旁的开关控制该班次是否响闹钟，时间为闹钟时间。保存后闹钟自动更新。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -637,17 +614,13 @@ struct PlanEditor: View {
             errorText = "请填写倒班名称"; return
         }
         for g in draft.ruleGroups {
-            if g.name.trimmingCharacters(in: .whitespaces).isEmpty {
-                errorText = "请填写规则组名称"; return
-            }
             if g.days.contains(where: { $0.name.trimmingCharacters(in: .whitespaces).isEmpty }) {
-                errorText = "请把每一天的班次名称填完整"; return
+                errorText = "请把每一天的班次名称选完整"; return
             }
-        }
-        for t in draft.teams where t.name.trimmingCharacters(in: .whitespaces).isEmpty {
-            errorText = "请填写班组名称"; return
         }
         store.savePlan(draft)
+        Task { await scheduler.reschedule(config: store.config,
+                                          alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
         dismiss()
     }
 }

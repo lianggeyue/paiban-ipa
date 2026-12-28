@@ -204,14 +204,14 @@ struct ShiftPlan: Identifiable, Codable {
     var config: ShiftConfig = ShiftConfig()
 
     var cycleDays: Int { config.cycle.count }
-    /// 由规则组重建班次与周期：同名班次合并，周期 = 各规则组逐天 × 应用次数
+    /// 重建班次与周期：同名班次合并，周期就是逐天序列本身（旧数据应用次数按 1 处理）
     mutating func rebuildConfig() {
         let palette = ["#F2994A", "#2D9CDB", "#5B5BD6", "#27AE60", "#EB5757",
                        "#9B51E0", "#00A0E9", "#F2C94C", "#56CCF2", "#BB6BD9"]
         var shifts: [ShiftType] = []
         var cycle: [UUID] = []
         for group in ruleGroups {
-            for _ in 0..<max(1, group.applyCount) {
+            do {
                 for day in group.days {
                     let name = day.name.trimmingCharacters(in: .whitespaces)
                     guard !name.isEmpty else { continue }

@@ -83,7 +83,7 @@ final class AlarmScheduler: ObservableObject {
             let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN"); f.dateFormat = "M月d日 HH:mm"
             status = "已排 \(newIDs.count) 个真闹钟，下一个 \(f.string(from: next))"
         } else if newIDs.isEmpty {
-            status = "未来 \(daysAhead) 天没有开启闹钟的班次"
+            status = "没有开启闹钟的班次"
         }
     }
 }
