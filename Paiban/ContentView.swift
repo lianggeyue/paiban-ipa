@@ -49,12 +49,10 @@ struct ContentView: View {
 
     var body: some View {
         TabView {
-            page(title: "首页") { homePage }
-                .tabItem { Label("首页", systemImage: "house.fill") }
             page(title: "倒班日历") { calendarPage }
-                .tabItem { Label("倒班日历", systemImage: "calendar") }
+                .tabItem { Label("日历", systemImage: "calendar") }
             alarmPage
-                .tabItem { Label("倒班闹钟", systemImage: "alarm.fill") }
+                .tabItem { Label("闹钟", systemImage: "alarm.fill") }
             page(title: "我的") { profilePage }
                 .tabItem { Label("我的", systemImage: "person.fill") }
         }
@@ -79,14 +77,7 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 首页
-
-    private var homePage: some View {
-        Group {
-            todayCard
-            upcomingCard
-        }
-    }
+    // MARK: - 今日卡片与未来几天（日历页）
 
     private var todayCard: some View {
         let today = Date()
@@ -178,8 +169,10 @@ struct ContentView: View {
 
     private var calendarPage: some View {
         VStack(spacing: 12) {
+            todayCard
             monthCalendar
             selectedDetail
+            upcomingCard
         }
     }
 
