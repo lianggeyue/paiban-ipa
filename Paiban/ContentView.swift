@@ -1,75 +1,61 @@
 import SwiftUI
 
-// MARK: - 班次配色（中=橙、白=蓝、夜=靛、休=绿）
+private let brandBlue = Color(red: 0, green: 0.627, blue: 0.914) // #00A0E9
 
-extension ShiftKind {
-    var color: Color {
-        switch self {
-        case .zhong: return .orange
-        case .bai: return .blue
-        case .ye: return .indigo
-        case .xiu: return .green
+struct ContentView: View {
+    @StateObject private var store = ShiftStore()
+    @StateObject private var scheduler = AlarmScheduler()
+    var body: some View {
+        TabView {
+            CalendarTab(store: store)
+                .tabItem { Label("日历", systemImage: "calendar") }
+            AlarmTab(store: store, scheduler: scheduler)
+                .tabItem { Label("闹钟", systemImage: "alarm") }
+            MineTab(store: store, scheduler: scheduler)
+                .tabItem { Label("我的", systemImage: "person") }
         }
-    }
-    var gradient: LinearGradient {
-        LinearGradient(colors: [color.opacity(0.85), color],
-                       startPoint: .topLeading, endPoint: .bottomTrailing)
-    }
-    var symbol: String {
-        switch self {
-        case .zhong: return "sun.max.fill"
-        case .bai: return "sunrise.fill"
-        case .ye: return "moon.stars.fill"
-        case .xiu: return "leaf.fill"
-        }
+        .tint(brandBlue)
     }
 }
 
-/// 顶栏蓝（约 #00A0E9）
-private let brandBlue = Color(red: 0.0, green: 160.0 / 255.0, blue: 233.0 / 255.0)
+private func blueNav(_ title: String) -> some View {
+    Text(title).font(.headline).foregroundStyle(.white)
+}
 
-struct ContentView: View {
-    @StateObject private var scheduler = AlarmScheduler()
-    @AppStorage("anchorTime") private var anchorTime: Double = ShiftEngine.defaultAnchor.timeIntervalSince1970
-    @State private var wakeZhong = Date()
-    @State private var wakeBai = Date()
-    @State private var wakeYe = Date()
-    @AppStorage("wakeZhongEnabled") private var zhongEnabled = true
-    @AppStorage("wakeBaiEnabled") private var baiEnabled = true
-    @AppStorage("wakeYeEnabled") private var yeEnabled = true
-    @State private var displayedMonth: Date = ContentView.startOfMonth(Date())
-    @State private var selectedDate: Date = Calendar.current.startOfDay(for: Date())
-
-    private var anchor: Date { Date(timeIntervalSince1970: anchorTime) }
-
-    private static func startOfMonth(_ date: Date) -> Date {
-        let cal = Calendar.current
-        return cal.date(from: cal.dateComponents([.year, .month], from: date)) ?? date
-    }
-
+private struct EmptyGuide: View {
     var body: some View {
-        TabView {
-            page(title: "倒班日历") { calendarPage }
-                .tabItem { Label("日历", systemImage: "calendar") }
-            alarmPage
-                .tabItem { Label("闹钟", systemImage: "alarm.fill") }
-            page(title: "我的") { profilePage }
-                .tabItem { Label("我的", systemImage: "person.fill") }
-        }
-        .tint(brandBlue)
-        .onAppear { loadWakeTimes() }
+        VStack(spacing: 12) {
+            Image(systemName: "calendar.badge.plus").font(.system(size: 48)).foregroundStyle(.secondary)
+            Text("还没有设置班次").font(.headline)
+            Text("到「我的」里添加班次、排好轮班周期和起点，日历和闹钟就会按你的排班显示。")
+                .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
+        }.padding(32)
     }
+}
 
-    /// 蓝色顶栏 + 白字标题的页面外壳
-    private func page<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+// MARK: - 日历
+
+struct CalendarTab: View {
+    @ObservedObject var store: ShiftStore
+    @State private var monthOffset = 0
+    @State private var selected = Calendar.current.startOfDay(for: Date())
+
+    private var monthDate: Date {
+        Calendar.current.date(byAdding: .month, value: monthOffset,
+                              to: Calendar.current.startOfDay(for: Date())) ?? Date()
+    }
+    var body: some View {
         NavigationStack {
             ScrollView {
-                VStack(spacing: 16) { content() }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 12)
+                VStack(spacing: 0) {
+                    todayCard
+                    monthBar
+                    weekdayRow
+                    monthGrid
+                    if store.config.isConfigured { detailCard } else { EmptyGuide() }
+                }
             }
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
-            .navigationTitle(title)
+            .navigationTitle("倒班日历")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(brandBlue, for: .navigationBar)
             .toolbarBackground(.visible, for: .navigationBar)
@@ -77,290 +63,176 @@ struct ContentView: View {
         }
     }
 
-    // MARK: - 今日卡片与未来几天（日历页）
-
     private var todayCard: some View {
         let today = Date()
-        let shift = ShiftEngine.shift(on: today, anchor: anchor)
-        let blockDay = ShiftEngine.dayIndexInBlock(on: today, anchor: anchor)
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(dateText(today, format: "M月d日 EEEE") + " · " + lunarText(today))
-                        .font(.subheadline.weight(.medium))
-                        .foregroundStyle(.white.opacity(0.85))
-                    Text("\(shift.label) · 第\(blockDay)天")
-                        .font(.system(size: 34, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                }
-                Spacer()
-                Image(systemName: shift.symbol)
-                    .font(.system(size: 40))
-                    .foregroundStyle(.white.opacity(0.9))
-            }
-            HStack(spacing: 8) {
-                Image(systemName: shift == .xiu || !isEnabled(shift) ? "bell.slash.fill" : "alarm.fill")
-                Text(alarmSummary(shift, prefix: "今天"))
-                    .font(.headline)
-                Spacer()
-                Text("明天 \(ShiftEngine.shift(on: tomorrow, anchor: anchor).label)")
-                    .font(.subheadline.weight(.medium))
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-                    .background(.white.opacity(0.25), in: Capsule())
-            }
-            .foregroundStyle(.white)
-        }
-        .padding(20)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(shift.gradient, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-        .shadow(color: shift.color.opacity(0.35), radius: 12, x: 0, y: 6)
-    }
-
-    private var tomorrow: Date {
-        Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-    }
-
-    private var upcomingCard: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("未来7天").font(.headline)
-            ForEach(0..<7, id: \.self) { offset in
-                let day = Calendar.current.date(byAdding: .day, value: offset, to: Date()) ?? Date()
-                let shift = ShiftEngine.shift(on: day, anchor: anchor)
-                HStack(spacing: 10) {
-                    Text(offset == 0 ? "今天" : dateText(day, format: "M/d EEE"))
-                        .font(.subheadline.weight(offset == 0 ? .bold : .regular))
-                        .frame(width: 86, alignment: .leading)
-                    Text(shift.rawValue)
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 24, height: 24)
-                        .background(shift.color, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
-                    Text("\(shift.label)第\(ShiftEngine.dayIndexInBlock(on: day, anchor: anchor))天")
-                        .font(.subheadline)
-                    Spacer()
-                    Text(shift == .xiu ? "不响" : (isEnabled(shift) ? wakeText(shift) : "已关"))
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                if offset < 6 { Divider() }
-            }
-            legend
-        }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-    }
-
-    private var legend: some View {
-        HStack(spacing: 14) {
-            ForEach(ShiftKind.allCases, id: \.self) { shift in
-                HStack(spacing: 4) {
-                    Circle().fill(shift.color).frame(width: 8, height: 8)
-                    Text(shift.label).font(.caption).foregroundStyle(.secondary)
+        let shift = ShiftEngine.shift(on: today, config: store.config)
+        return HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(today, format: .dateTime.month().day().weekday(.wide))
+                    .font(.subheadline).opacity(0.9)
+                Text(shift?.name ?? "未设置班次").font(.largeTitle.bold())
+                if let s = shift {
+                    Text(s.alarmEnabled ? "闹钟 \(s.alarmText)" : "不响闹钟").font(.subheadline)
                 }
             }
             Spacer()
-            Text("中3白3夜3休3").font(.caption).foregroundStyle(.secondary)
-        }
-    }
-
-    // MARK: - 倒班日历
-
-    private var calendarPage: some View {
-        VStack(spacing: 12) {
-            todayCard
-            monthCalendar
-            selectedDetail
-            upcomingCard
-        }
-    }
-
-    private var monthCalendar: some View {
-        VStack(spacing: 0) {
-            // 蓝条：年月 + 左右翻月
-            HStack {
-                Button { moveMonth(-1) } label: {
-                    Image(systemName: "chevron.left")
-                        .font(.headline.weight(.bold))
-                        .frame(width: 44, height: 40)
-                }
-                Spacer()
-                Text(dateText(displayedMonth, format: "yyyy年M月"))
-                    .font(.title3.bold())
-                Spacer()
-                Button { moveMonth(1) } label: {
-                    Image(systemName: "chevron.right")
-                        .font(.headline.weight(.bold))
-                        .frame(width: 44, height: 40)
-                }
-            }
-            .foregroundStyle(.white)
-            .background(brandBlue)
-            .buttonStyle(.plain)
-
-            // 星期行（周日起始）
-            HStack(spacing: 0) {
-                ForEach(Array(["日", "一", "二", "三", "四", "五", "六"].enumerated()), id: \.offset) { index, name in
-                    Text(name)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(index == 0 || index == 6 ? Color.red : .primary)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 8)
-                }
-            }
-            .background(Color(.secondarySystemGroupedBackground))
-
-            // 月历格子：6 行 × 7 列，含上下月补位
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
-                ForEach(gridDays, id: \.self) { day in
-                    dayCell(day)
-                }
-            }
-            .background(Color(.secondarySystemGroupedBackground))
-
-            if !isCurrentMonth {
-                Button("回到本月") {
-                    withAnimation {
-                        displayedMonth = Self.startOfMonth(Date())
-                        selectedDate = Calendar.current.startOfDay(for: Date())
-                    }
-                }
-                .font(.subheadline.weight(.medium))
-                .padding(.vertical, 10)
+            if let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: today),
+               let ts = ShiftEngine.shift(on: tomorrow, config: store.config) {
+                VStack { Text("明天").font(.caption); Text(ts.name).font(.headline) }
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .shadow(color: .black.opacity(0.06), radius: 8, x: 0, y: 3)
+        .foregroundStyle(.white)
+        .padding()
+        .background(LinearGradient(colors: [shift?.color ?? brandBlue, (shift?.color ?? brandBlue).opacity(0.7)],
+                                   startPoint: .topLeading, endPoint: .bottomTrailing))
     }
 
-    private var isCurrentMonth: Bool {
-        Calendar.current.isDate(displayedMonth, equalTo: Date(), toGranularity: .month)
-    }
-
-    private func moveMonth(_ delta: Int) {
-        withAnimation {
-            displayedMonth = Calendar.current.date(byAdding: .month, value: delta, to: displayedMonth) ?? displayedMonth
+    private var monthBar: some View {
+        HStack {
+            Button { monthOffset -= 1 } label: { Image(systemName: "chevron.left") }
+            Spacer()
+            Text(monthDate, format: .dateTime.year().month()).font(.headline)
+            Spacer()
+            Button { monthOffset += 1 } label: { Image(systemName: "chevron.right") }
+            if monthOffset != 0 {
+                Button("今天") { monthOffset = 0; selected = Calendar.current.startOfDay(for: Date()) }
+                    .font(.subheadline)
+            }
         }
+        .foregroundStyle(.white).padding(.horizontal).padding(.vertical, 10)
+        .background(brandBlue)
     }
 
-    /// 从本月 1 号所在周的周日开始，共 42 天。
+    private var weekdayRow: some View {
+        HStack(spacing: 0) {
+            ForEach(["日","一","二","三","四","五","六"], id: \.self) { d in
+                Text(d).frame(maxWidth: .infinity).font(.caption)
+                    .foregroundStyle(d == "日" || d == "六" ? .red : .secondary)
+            }
+        }.padding(.vertical, 6).background(Color(.systemGray6))
+    }
+
     private var gridDays: [Date] {
         let cal = Calendar.current
-        let weekday = cal.component(.weekday, from: displayedMonth) // 周日=1
-        guard let start = cal.date(byAdding: .day, value: -(weekday - 1), to: displayedMonth) else { return [] }
+        let comps = cal.dateComponents([.year, .month], from: monthDate)
+        guard let first = cal.date(from: comps) else { return [] }
+        let weekday = cal.component(.weekday, from: first) // 1=周日
+        guard let start = cal.date(byAdding: .day, value: -(weekday - 1), to: first) else { return [] }
         return (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
     }
 
-    private func dayCell(_ day: Date) -> some View {
+    private var monthGrid: some View {
         let cal = Calendar.current
-        let shift = ShiftEngine.shift(on: day, anchor: anchor)
-        let inMonth = cal.isDate(day, equalTo: displayedMonth, toGranularity: .month)
-        let isToday = cal.isDateInToday(day)
-        let isSelected = cal.isDate(day, inSameDayAs: selectedDate)
-        return Button {
-            withAnimation(.easeInOut(duration: 0.15)) { selectedDate = cal.startOfDay(for: day) }
-        } label: {
-            VStack(spacing: 1) {
-                Text("\(cal.component(.day, from: day))")
-                    .font(.system(size: 19, weight: isToday ? .bold : .medium, design: .rounded))
-                    .foregroundStyle(inMonth ? (isToday ? brandBlue : .primary) : .secondary.opacity(0.6))
-                Text(lunarText(day))
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary.opacity(inMonth ? 1 : 0.6))
-                Text(shift.label)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(shift.color.opacity(inMonth ? 1 : 0.45))
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 66)
-            .background(isToday ? brandBlue.opacity(0.14) : Color.clear)
-            .overlay {
-                Rectangle()
-                    .strokeBorder(isSelected ? brandBlue : Color.gray.opacity(0.18),
-                                  lineWidth: isSelected ? 2 : 0.5)
-            }
-        }
-        .buttonStyle(.plain)
-    }
-
-    private var selectedDetail: some View {
-        let shift = ShiftEngine.shift(on: selectedDate, anchor: anchor)
-        let blockDay = ShiftEngine.dayIndexInBlock(on: selectedDate, anchor: anchor)
-        let isToday = Calendar.current.isDateInToday(selectedDate)
-        return HStack(spacing: 12) {
-            Image(systemName: shift.symbol)
-                .font(.title2)
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .background(shift.gradient, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            VStack(alignment: .leading, spacing: 2) {
-                Text("\(dateText(selectedDate, format: "M月d日 EEEE")) · \(lunarText(selectedDate))\(isToday ? "（今天）" : "")")
-                    .font(.headline)
-                Text("\(shift.label)第\(blockDay)天 · \(alarmSummary(shift, prefix: ""))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            Spacer()
-        }
-        .padding(16)
-        .background(Color(.secondarySystemGroupedBackground),
-                    in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-    }
-
-    // MARK: - 倒班闹钟
-
-    private var alarmPage: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(spacing: 16) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("班次闹钟").font(.headline).padding(.bottom, 4)
-                        alarmRow(.zhong, selection: $wakeZhong, enabled: $zhongEnabled)
-                        Divider()
-                        alarmRow(.bai, selection: $wakeBai, enabled: $baiEnabled)
-                        Divider()
-                        alarmRow(.ye, selection: $wakeYe, enabled: $yeEnabled)
-                        Divider()
-                        HStack(spacing: 10) {
-                            Image(systemName: ShiftKind.xiu.symbol).foregroundStyle(ShiftKind.xiu.color)
-                            Text("休班").font(.body)
-                            Spacer()
-                            Text("不响闹钟").foregroundStyle(.secondary)
-                        }
-                        .padding(.vertical, 8)
-                    }
-                    .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-                    VStack(alignment: .leading, spacing: 12) {
-                        Button {
-                            Task { await apply() }
-                        } label: {
-                            HStack {
-                                Image(systemName: "alarm.fill")
-                                Text("一键按排班排未来36天真闹钟").font(.headline)
-                            }
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 14)
-                            .background(brandBlue, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .buttonStyle(.plain)
-                        Text(scheduler.status).font(.footnote.weight(.medium))
-                        Text("真闹钟走系统 AlarmKit：静音、勿扰也能响，App 关了也响。改了时间、开关或起点后，点上面按钮重新排。至少每36天打开一次 App 续排。")
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(16)
-                    .background(Color(.secondarySystemGroupedBackground),
-                                in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        let curMonth = cal.component(.month, from: monthDate)
+        return LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 7), spacing: 0) {
+            ForEach(gridDays, id: \.self) { day in
+                let inMonth = cal.component(.month, from: day) == curMonth
+                let isToday = cal.isDateInToday(day)
+                let isSel = cal.isDate(day, inSameDayAs: selected)
+                let shift = ShiftEngine.shift(on: day, config: store.config)
+                VStack(spacing: 2) {
+                    Text("\(cal.component(.day, from: day))")
+                        .font(.title3).fontWeight(isToday ? .bold : .regular)
+                    Text(lunarText(day)).font(.caption2).foregroundStyle(.secondary)
+                    Text(shift?.name ?? " ")
+                        .font(.caption2).lineLimit(1)
+                        .foregroundStyle(shift?.color ?? .secondary)
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .frame(maxWidth: .infinity).padding(.vertical, 6)
+                .opacity(inMonth ? 1 : 0.35)
+                .background(isToday ? brandBlue.opacity(0.15) : Color.clear)
+                .overlay(RoundedRectangle(cornerRadius: 6)
+                    .stroke(isSel ? brandBlue : Color(.systemGray5), lineWidth: isSel ? 2 : 0.5))
+                .contentShape(Rectangle())
+                .onTapGesture { selected = cal.startOfDay(for: day) }
             }
-            .background(Color(.systemGroupedBackground).ignoresSafeArea())
+        }
+    }
+
+    private func lunarText(_ date: Date) -> String {
+        let lunar = Calendar(identifier: .chinese)
+        let d = lunar.component(.day, from: date)
+        if d == 1 {
+            let m = lunar.component(.month, from: date)
+            let names = ["正月","二月","三月","四月","五月","六月","七月","八月","九月","十月","冬月","腊月"]
+            return names.indices.contains(m - 1) ? names[m - 1] : "初一"
+        }
+        let tens = ["初","十","廿","三十"]
+        let ones = ["","一","二","三","四","五","六","七","八","九","十"]
+        if d == 10 { return "初十" }
+        if d == 20 { return "二十" }
+        if d == 30 { return "三十" }
+        return tens[(d - 1) / 10] + ones[d % 10]
+    }
+
+    private var detailCard: some View {
+        let shift = ShiftEngine.shift(on: selected, config: store.config)
+        let overridden = ShiftEngine.isOverride(on: selected, config: store.config)
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(selected, format: .dateTime.year().month().day().weekday(.wide)).font(.headline)
+                Spacer()
+                if overridden { Text("已手动改").font(.caption).foregroundStyle(.orange) }
+            }
+            HStack {
+                Circle().fill(shift?.color ?? .gray).frame(width: 14, height: 14)
+                Text(shift?.name ?? "无班次").font(.title3.bold())
+                Spacer()
+                if let s = shift { Text(s.alarmEnabled ? "闹钟 \(s.alarmText)" : "不响").foregroundStyle(.secondary) }
+            }
+            Menu {
+                ForEach(store.config.shifts) { s in
+                    Button(s.name) { store.setOverride(s.id, on: selected) }
+                }
+                if overridden {
+                    Button("恢复周期班次", role: .destructive) { store.setOverride(nil, on: selected) }
+                }
+            } label: {
+                Label("改这一天的班次", systemImage: "pencil")
+                    .frame(maxWidth: .infinity).padding(.vertical, 10)
+                    .background(brandBlue.opacity(0.12)).cornerRadius(10)
+            }
+            Text("改完记得去「闹钟」页重新排闹钟。").font(.caption).foregroundStyle(.secondary)
+        }.padding()
+    }
+}
+
+// MARK: - 闹钟
+
+struct AlarmTab: View {
+    @ObservedObject var store: ShiftStore
+    @ObservedObject var scheduler: AlarmScheduler
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if store.config.shifts.isEmpty {
+                    EmptyGuide()
+                } else {
+                    List {
+                        Section("班次闹钟") {
+                            ForEach($store.config.shifts) { $shift in
+                                HStack {
+                                    Circle().fill(shift.color).frame(width: 12, height: 12)
+                                    Text(shift.name)
+                                    Spacer()
+                                    DatePicker("", selection: timeBinding($shift), displayedComponents: .hourAndMinute)
+                                        .labelsHidden().disabled(!shift.alarmEnabled)
+                                    Toggle("", isOn: $shift.alarmEnabled).labelsHidden()
+                                }
+                            }
+                        }
+                        Section {
+                            Button("按排班排未来36天真闹钟") {
+                                Task { await scheduler.reschedule(config: store.config) }
+                            }.font(.headline)
+                            Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
+                            Text("改了班次、周期或闹钟时间后，点上面重新排。至少每36天打开一次续排。")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
             .navigationTitle("倒班闹钟")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(brandBlue, for: .navigationBar)
@@ -369,159 +241,175 @@ struct ContentView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        Task { await apply() }
-                    } label: {
-                        Image(systemName: "plus")
-                            .font(.headline.weight(.bold))
-                            .foregroundStyle(.white)
-                    }
-                    .accessibilityLabel("按排班排闹钟")
+                        Task { await scheduler.reschedule(config: store.config) }
+                    } label: { Image(systemName: "plus").foregroundStyle(.white) }
                 }
             }
         }
-        .onChange(of: wakeZhong) { _, new in save("wakeZhong", new) }
-        .onChange(of: wakeBai) { _, new in save("wakeBai", new) }
-        .onChange(of: wakeYe) { _, new in save("wakeYe", new) }
     }
-
-    private func alarmRow(_ shift: ShiftKind, selection: Binding<Date>, enabled: Binding<Bool>) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: shift.symbol).foregroundStyle(shift.color)
-            Text(shift.label).font(.body)
-            Spacer()
-            DatePicker("", selection: selection, displayedComponents: .hourAndMinute)
-                .labelsHidden()
-                .disabled(!enabled.wrappedValue)
-                .opacity(enabled.wrappedValue ? 1 : 0.4)
-            Toggle("", isOn: enabled)
-                .labelsHidden()
-                .tint(brandBlue)
-        }
-        .padding(.vertical, 4)
+    private func timeBinding(_ shift: Binding<ShiftType>) -> Binding<Date> {
+        Binding(
+            get: {
+                Calendar.current.date(bySettingHour: shift.wrappedValue.alarmHour,
+                                      minute: shift.wrappedValue.alarmMinute, second: 0, of: Date()) ?? Date()
+            },
+            set: { d in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+                shift.wrappedValue.alarmHour = c.hour ?? 7
+                shift.wrappedValue.alarmMinute = c.minute ?? 0
+            })
     }
+}
 
-    // MARK: - 我的
+// MARK: - 我的（班次设置）
 
-    private var profilePage: some View {
-        Group {
-            VStack(alignment: .leading, spacing: 6) {
-                Text("排班设置").font(.headline).padding(.bottom, 4)
-                DatePicker(selection: Binding(
-                    get: { anchor },
-                    set: { anchorTime = $0.timeIntervalSince1970 }),
-                    displayedComponents: .date) {
-                    HStack(spacing: 10) {
-                        Image(systemName: "calendar").foregroundStyle(brandBlue)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("排班起点").font(.body)
-                            Text("中班第1天").font(.caption).foregroundStyle(.secondary)
+struct MineTab: View {
+    @ObservedObject var store: ShiftStore
+    @ObservedObject var scheduler: AlarmScheduler
+    @State private var editing: ShiftType?
+    @State private var addingNew = false
+    @State private var editMode: EditMode = .inactive
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section("班次设置") {
+                    if store.config.shifts.isEmpty {
+                        Text("还没有班次，点下面添加，比如中班、白班、夜班、休班。")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(store.config.shifts) { s in
+                        Button { editing = s } label: {
+                            HStack {
+                                Circle().fill(s.color).frame(width: 14, height: 14)
+                                Text(s.name).foregroundStyle(.primary)
+                                Spacer()
+                                Text(s.alarmEnabled ? "闹钟 \(s.alarmText)" : "不响")
+                                    .foregroundStyle(.secondary).font(.subheadline)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                     }
+                    .onDelete { idx in
+                        for i in idx { store.deleteShift(id: store.config.shifts[i].id) }
+                    }
+                    Button { addingNew = true } label: {
+                        Label("添加班次", systemImage: "plus.circle.fill")
+                    }
                 }
-                Divider()
-                HStack(spacing: 10) {
-                    Image(systemName: "arrow.triangle.2.circlepath").foregroundStyle(brandBlue)
-                    Text("排班周期").font(.body)
-                    Spacer()
-                    Text("中3 · 白3 · 夜3 · 休3").foregroundStyle(.secondary)
+
+                Section("轮班周期（按天顺序）") {
+                    if store.config.cycle.isEmpty {
+                        Text("周期为空，从下面把班次按顺序加进来，比如中、中、中、白、白、白、夜、夜、夜、休、休、休。")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(store.config.cycle.enumerated()), id: \.offset) { i, sid in
+                        HStack {
+                            Text("第\(i + 1)天").foregroundStyle(.secondary)
+                            Circle().fill(store.config.shiftType(id: sid)?.color ?? .gray)
+                                .frame(width: 12, height: 12)
+                            Text(store.config.shiftType(id: sid)?.name ?? "已删除班次")
+                        }
+                    }
+                    .onDelete { store.config.cycle.remove(atOffsets: $0) }
+                    .onMove { store.config.cycle.move(fromOffsets: $0, toOffset: $1) }
+                    if !store.config.shifts.isEmpty {
+                        Menu {
+                            ForEach(store.config.shifts) { s in
+                                Button(s.name) { store.config.cycle.append(s.id) }
+                            }
+                        } label: { Label("往周期里加一天", systemImage: "plus.circle") }
+                    }
+                    if !store.config.cycle.isEmpty {
+                        Text("共 \(store.config.cycle.count) 天一轮。左滑删除，点右上「编辑」拖动排序。")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
-                .padding(.vertical, 6)
-                legend.padding(.top, 4)
+
+                Section("周期起点") {
+                    DatePicker("周期第1天", selection: anchorBinding, displayedComponents: .date)
+                    Text("这一天对应周期序列的第 1 天，日历按此往前后推算。")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Button("保存后按排班排未来36天真闹钟") {
+                        Task { await scheduler.reschedule(config: store.config) }
+                    }.font(.headline)
+                    Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
+                }
             }
-            .padding(16)
-            .background(Color(.secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-
-            VStack(alignment: .leading, spacing: 8) {
-                Text("说明").font(.headline)
-                Text("改了排班起点后，去「倒班闹钟」页点一键排闹钟，未来36天的真闹钟会按新排班重排。")
-                Text("真闹钟走系统 AlarmKit，静音和勿扰模式下也能响，App 关了也响；至少每36天打开一次 App 续排。")
-                Text("小组件显示今天的班次和闹钟时间，排班按预置周期计算。")
+            .environment(\.editMode, $editMode)
+            .navigationTitle("我的")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(brandBlue, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { EditButton().foregroundStyle(.white) }
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-            .background(Color(.secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .sheet(item: $editing) { s in
+                ShiftEditor(shift: s) { updated in
+                    if let i = store.config.shifts.firstIndex(where: { $0.id == updated.id }) {
+                        store.config.shifts[i] = updated
+                    }
+                }
+            }
+            .sheet(isPresented: $addingNew) {
+                ShiftEditor(shift: ShiftType(name: "", colorHex: "#00A0E9")) { new in
+                    store.config.shifts.append(new)
+                }
+            }
         }
     }
+    private var anchorBinding: Binding<Date> {
+        Binding(get: { Date(timeIntervalSince1970: store.config.anchorTime) },
+                set: { store.config.anchorTime = Calendar.current.startOfDay(for: $0).timeIntervalSince1970 })
+    }
+}
 
-    // MARK: - 工具（存储键与旧版一致）
+struct ShiftEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    @State var shift: ShiftType
+    var onSave: (ShiftType) -> Void
 
-    private func isEnabled(_ shift: ShiftKind) -> Bool {
-        switch shift {
-        case .zhong: return zhongEnabled
-        case .bai: return baiEnabled
-        case .ye: return yeEnabled
-        case .xiu: return false
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("班次") {
+                    TextField("班次名称，如中班", text: $shift.name)
+                    ColorPicker("颜色", selection: colorBinding, supportsOpacity: false)
+                }
+                Section("闹钟") {
+                    Toggle("响闹钟", isOn: $shift.alarmEnabled)
+                    if shift.alarmEnabled {
+                        DatePicker("闹钟时间", selection: timeBinding, displayedComponents: .hourAndMinute)
+                    }
+                }
+            }
+            .navigationTitle(shift.name.isEmpty ? "添加班次" : "编辑班次")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("保存") { onSave(shift); dismiss() }
+                        .disabled(shift.name.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+            }
         }
     }
-
-    private func alarmSummary(_ shift: ShiftKind, prefix: String) -> String {
-        if shift == .xiu { return prefix.isEmpty ? "不响闹钟" : "\(prefix)休息，不响闹钟" }
-        if !isEnabled(shift) { return "\(shift.label)闹钟已关" }
-        return "起床闹钟 \(wakeText(shift))"
+    private var colorBinding: Binding<Color> {
+        Binding(get: { shift.color }, set: { shift.colorHex = $0.hexString })
     }
-
-    private func dateText(_ date: Date, format: String) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "zh_CN")
-        f.dateFormat = format
-        return f.string(from: date)
-    }
-
-    /// 农历小字：初一显示农历月名，其余显示农历日。
-    private func lunarText(_ date: Date) -> String {
-        let cal = Calendar(identifier: .chinese)
-        let month = cal.component(.month, from: date)
-        let day = cal.component(.day, from: date)
-        if day == 1 {
-            let months = ["正月", "二月", "三月", "四月", "五月", "六月",
-                          "七月", "八月", "九月", "十月", "冬月", "腊月"]
-            return months.indices.contains(month - 1) ? months[month - 1] : "初一"
-        }
-        let days = ["初一", "初二", "初三", "初四", "初五", "初六", "初七", "初八", "初九", "初十",
-                    "十一", "十二", "十三", "十四", "十五", "十六", "十七", "十八", "十九", "二十",
-                    "廿一", "廿二", "廿三", "廿四", "廿五", "廿六", "廿七", "廿八", "廿九", "三十"]
-        return days.indices.contains(day - 1) ? days[day - 1] : ""
-    }
-
-    private func wakeText(_ shift: ShiftKind) -> String {
-        switch shift {
-        case .zhong: return timeText(wakeZhong)
-        case .bai: return timeText(wakeBai)
-        case .ye: return timeText(wakeYe)
-        case .xiu: return "不响"
-        }
-    }
-    private func timeText(_ d: Date) -> String {
-        let f = DateFormatter(); f.dateFormat = "HH:mm"; return f.string(from: d)
-    }
-    private func loadWakeTimes() {
-        wakeZhong = stored("wakeZhong", fallback: (15, 0))
-        wakeBai = stored("wakeBai", fallback: (6, 40))
-        wakeYe = stored("wakeYe", fallback: (23, 0))
-    }
-    private func stored(_ key: String, fallback hm: (Int, Int)) -> Date {
-        let mins = UserDefaults.standard.object(forKey: key) as? Int ?? (hm.0 * 60 + hm.1)
-        return Calendar.current.date(bySettingHour: mins / 60, minute: mins % 60, second: 0, of: Date()) ?? Date()
-    }
-    private func save(_ key: String, _ d: Date) {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
-        UserDefaults.standard.set((c.hour ?? 0) * 60 + (c.minute ?? 0), forKey: key)
-    }
-    private func hm(_ d: Date) -> (Int, Int) {
-        let c = Calendar.current.dateComponents([.hour, .minute], from: d)
-        return (c.hour ?? 0, c.minute ?? 0)
-    }
-    private func apply() async {
-        save("wakeZhong", wakeZhong); save("wakeBai", wakeBai); save("wakeYe", wakeYe)
-        await scheduler.reschedule(anchor: anchor, wakeTimes: [
-            .zhong: zhongEnabled ? hm(wakeZhong) : nil,
-            .bai: baiEnabled ? hm(wakeBai) : nil,
-            .ye: yeEnabled ? hm(wakeYe) : nil,
-            .xiu: nil
-        ])
+    private var timeBinding: Binding<Date> {
+        Binding(get: {
+            Calendar.current.date(bySettingHour: shift.alarmHour, minute: shift.alarmMinute,
+                                  second: 0, of: Date()) ?? Date()
+        }, set: { d in
+            let c = Calendar.current.dateComponents([.hour, .minute], from: d)
+            shift.alarmHour = c.hour ?? 7; shift.alarmMinute = c.minute ?? 0
+        })
     }
 }

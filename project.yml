@@ -40,8 +40,19 @@ targets:
     preBuildScripts:
       - name: Decode App Icon
         basedOnDependencyAnalysis: false
+        inputFiles:
+          - $(SRCROOT)/Paiban/AppIcon-1024.png.b64
+        outputFiles:
+          - $(SRCROOT)/Paiban/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png
         script: |
-          base64 -D -i "$SRCROOT/Paiban/AppIcon-1024.png.b64" -o "$SRCROOT/Paiban/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          set -e
+          DIR="$SRCROOT/Paiban/Assets.xcassets/AppIcon.appiconset"
+          mkdir -p "$DIR"
+          base64 -D -i "$SRCROOT/Paiban/AppIcon-1024.png.b64" -o "$DIR/AppIcon-1024.png"
+          for px in 40 60 58 87 80 120 180; do
+            sips -z $px $px "$DIR/AppIcon-1024.png" --out "$DIR/AppIcon-$px.png" >/dev/null
+          done
+          ls -l "$DIR"
     dependencies:
       - target: PaibanWidget
         embed: true

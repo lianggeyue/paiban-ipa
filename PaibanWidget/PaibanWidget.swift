@@ -3,36 +3,35 @@ import SwiftUI
 import AlarmKit
 import ActivityKit
 
-// Home-screen widget: today's shift from the preset cycle
-// (anchor 2026-12-26 = 中班 day 1). If the anchor is changed in the
-// app, the widget keeps the preset until App Groups sharing is added.
+// 小组件与主 App 不共享容器（无 App Groups），读不到用户班次设置，
+// 显示引导；闹钟 Live Activity 正常工作。
 struct ShiftEntry: TimelineEntry {
     let date: Date
-    let shift: ShiftKind
-    let blockDay: Int
+    let shiftName: String?
+    let alarmText: String?
 }
 
 struct ShiftProvider: TimelineProvider {
-    func placeholder(in context: Context) -> ShiftEntry {
-        ShiftEntry(date: Date(), shift: .zhong, blockDay: 1)
+    private func loadConfig() -> ShiftConfig? {
+        guard let data = UserDefaults.standard.data(forKey: "shiftConfig.v3") else { return nil }
+        return try? JSONDecoder().decode(ShiftConfig.self, from: data)
     }
+    private func entry(for date: Date) -> ShiftEntry {
+        if let cfg = loadConfig(), let s = ShiftEngine.shift(on: date, config: cfg) {
+            return ShiftEntry(date: date, shiftName: s.name,
+                              alarmText: s.alarmEnabled ? "闹钟 \(s.alarmText)" : "不响")
+        }
+        return ShiftEntry(date: date, shiftName: nil, alarmText: nil)
+    }
+    func placeholder(in context: Context) -> ShiftEntry { entry(for: Date()) }
     func getSnapshot(in context: Context, completion: @escaping (ShiftEntry) -> Void) {
         completion(entry(for: Date()))
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<ShiftEntry>) -> Void) {
         let cal = Calendar.current
-        var entries: [ShiftEntry] = []
-        for offset in 0..<7 {
-            if let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: Date())) {
-                entries.append(entry(for: day))
-            }
-        }
+        let entries = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: cal.startOfDay(for: Date())) }
+            .map { entry(for: $0) }
         completion(Timeline(entries: entries, policy: .atEnd))
-    }
-    private func entry(for date: Date) -> ShiftEntry {
-        ShiftEntry(date: date,
-                   shift: ShiftEngine.shift(on: date, anchor: ShiftEngine.defaultAnchor),
-                   blockDay: ShiftEngine.dayIndexInBlock(on: date, anchor: ShiftEngine.defaultAnchor))
     }
 }
 
@@ -42,12 +41,12 @@ struct ShiftWidgetView: View {
         VStack(alignment: .leading, spacing: 4) {
             Text(entry.date, format: .dateTime.month().day().weekday(.abbreviated))
                 .font(.caption).foregroundStyle(.secondary)
-            Text(entry.shift.label).font(.title.bold())
-            Text("第\(entry.blockDay)天").font(.caption)
-            if let wake = entry.shift.defaultWake {
-                Text(String(format: "闹钟 %02d:%02d", wake.0, wake.1)).font(.caption).foregroundStyle(.orange)
+            if let name = entry.shiftName {
+                Text(name).font(.title.bold())
+                Text(entry.alarmText ?? "").font(.caption).foregroundStyle(.orange)
             } else {
-                Text("不响").font(.caption).foregroundStyle(.secondary)
+                Text("倒班日历").font(.headline)
+                Text("打开 App 在「我的」里设置班次").font(.caption).foregroundStyle(.secondary)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -66,15 +65,13 @@ struct ShiftWidget: Widget {
     }
 }
 
-// Live Activity for AlarmKit countdown / paused states (required so the
-// system keeps snoozed alarms).
 struct PaibanLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AlarmAttributes<PaibanAlarmMetadata>.self) { context in
             HStack {
                 Image(systemName: "alarm.fill").foregroundStyle(.orange)
                 VStack(alignment: .leading) {
-                    Text(context.attributes.metadata?.shiftLabel ?? "倒班日历").bold()
+                    Text(context.attributes.metadata?.shiftLabel ?? "倒班闹钟").bold()
                     Text("闹钟").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -88,7 +85,7 @@ struct PaibanLiveActivity: Widget {
                     Image(systemName: "alarm.fill").foregroundStyle(.orange)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    Text(context.attributes.metadata?.shiftLabel ?? "倒班日历")
+                    Text(context.attributes.metadata?.shiftLabel ?? "倒班闹钟")
                 }
             } compactLeading: {
                 Image(systemName: "alarm.fill").foregroundStyle(.orange)
