@@ -7,10 +7,10 @@
 含桌面小组件（今天什么班）+ Live Activity 扩展（稍后提醒倒计时必需，签名时不要删扩展）。
 
 ## 编译未签名 IPA（GitHub Actions 云端 Mac）
-1. 把本目录推到 GitHub 仓库 main 分支（或手动 Run workflow）。
-2. Actions 里下载 artifact `Paiban-unsigned-ipa`。
-3. 用全能签等工具以自己的证书签名安装。签名时保留小组件扩展；
-   若证书是单 App ID 显式描述文件，扩展包名需能被证书覆盖，否则可能装不上或扩展被删。
+
+ Actions 里下载 artifact `Paiban-unsigned-ipa`。
+ 用全能签等工具以自己的证书签名安装。签名时保留小组件扩展；
+若证书是单 App ID 显式描述文件，扩展包名需能被证书覆盖，否则可能装不上或扩展被删。
 
 ## 已知限制
 - 小组件按预设起点计算；在 App 里改起点后小组件不跟随（未用 App Groups，避免证书权限问题）。
