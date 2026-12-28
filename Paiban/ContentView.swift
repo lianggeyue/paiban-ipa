@@ -88,8 +88,7 @@ struct ShiftAlarmControls: View {
     @Binding var soundLabel: String?
     var onChange: () -> Void = {}
     @ObservedObject private var preview = SoundPreview.shared
-    @State private var showImporter = false
-    @State private var importError: String?
+    @State private var showSoundPicker = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -113,13 +112,7 @@ struct ShiftAlarmControls: View {
             }
             HStack(spacing: 10) {
                 Text("铃声").foregroundStyle(.secondary).font(.subheadline)
-                Menu {
-                    Button("系统默认") { soundName = nil; soundLabel = nil; onChange() }
-                    ForEach(AlarmSounds.builtins) { b in
-                        Button(b.label) { soundName = b.file; soundLabel = b.label; onChange() }
-                    }
-                    Button("选择本地铃声…") { showImporter = true }
-                } label: {
+                Button { showSoundPicker = true } label: {
                     HStack(spacing: 3) {
                         Text(AlarmSounds.label(file: soundName, storedLabel: soundLabel))
                             .lineLimit(1)
@@ -127,7 +120,9 @@ struct ShiftAlarmControls: View {
                     }
                     .padding(.horizontal, 10).padding(.vertical, 6)
                     .background(Color(.systemGray6)).cornerRadius(8)
-                }.disabled(!enabled).opacity(enabled ? 1 : 0.4)
+                }
+                .buttonStyle(.plain)
+                .disabled(!enabled).opacity(enabled ? 1 : 0.4)
                 if soundName != nil {
                     Button {
                         preview.toggle(file: soundName)
@@ -138,17 +133,71 @@ struct ShiftAlarmControls: View {
                 }
                 Spacer()
             }
-            if let importError {
-                Text(importError).font(.caption).foregroundStyle(.red)
+        }
+        .sheet(isPresented: $showSoundPicker) {
+            SoundPickerView(soundName: $soundName, soundLabel: $soundLabel,
+                            onChange: onChange)
+        }
+    }
+    private var offsetText: String {
+        switch dayOffset { case -1: return "前一天"; case 1: return "后一天"; default: return "当天" }
+    }
+}
+
+/// 铃声选取窗口：每行带试听按钮（播放/停止，切换自动停上一首），点行选中
+struct SoundPickerView: View {
+    @Binding var soundName: String?
+    @Binding var soundLabel: String?
+    var onChange: () -> Void = {}
+    @ObservedObject private var preview = SoundPreview.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var showImporter = false
+    @State private var importError: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    row(label: "系统默认", file: nil)
+                }
+                Section("内置铃声") {
+                    ForEach(AlarmSounds.builtins) { b in
+                        row(label: b.label, file: b.file)
+                    }
+                }
+                Section("本地铃声") {
+                    if let f = soundName,
+                       !AlarmSounds.builtins.contains(where: { $0.file == f }) {
+                        row(label: AlarmSounds.label(file: f, storedLabel: soundLabel),
+                            file: f)
+                    }
+                    Button {
+                        showImporter = true
+                    } label: {
+                        Label("选择本地铃声…", systemImage: "folder")
+                    }
+                    if let importError {
+                        Text(importError).font(.caption).foregroundStyle(.red)
+                    }
+                }
+            }
+            .navigationTitle("选择铃声")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { dismiss() }
+                }
             }
         }
+        .onDisappear { preview.stop() }
         .fileImporter(isPresented: $showImporter,
                       allowedContentTypes: [.audio]) { result in
             switch result {
             case .success(let url):
                 Task {
                     if let (file, label) = await AlarmSounds.importLocalSound(from: url) {
-                        soundName = file; soundLabel = label; importError = nil; onChange()
+                        soundName = file; soundLabel = label; importError = nil
+                        onChange(); dismiss()
                     } else {
                         importError = "这个音频导入失败，换个文件试试（支持 mp3/m4a/wav 等）"
                     }
@@ -158,8 +207,37 @@ struct ShiftAlarmControls: View {
             }
         }
     }
-    private var offsetText: String {
-        switch dayOffset { case -1: return "前一天"; case 1: return "后一天"; default: return "当天" }
+
+    private func row(label: String, file: String?) -> some View {
+        HStack(spacing: 12) {
+            Button {
+                soundName = file
+                soundLabel = file == nil ? nil : label
+                onChange()
+                dismiss()
+            } label: {
+                HStack(spacing: 8) {
+                    Text(label).foregroundStyle(.primary)
+                    if soundName == file {
+                        Image(systemName: "checkmark").foregroundStyle(brandBlue).bold()
+                    }
+                    Spacer()
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if let file {
+                Button {
+                    preview.toggle(file: file)
+                } label: {
+                    Image(systemName: preview.playingFile == file
+                          ? "stop.circle.fill" : "play.circle")
+                        .font(.title2).foregroundStyle(brandBlue)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(preview.playingFile == file ? "停止试听" : "试听\(label)")
+            }
+        }
     }
 }
 

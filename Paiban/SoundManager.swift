@@ -10,11 +10,18 @@ enum AlarmSounds {
         let file: String
         let label: String
     }
+    /// 内置铃声均为自合成音频（多音色合成+混响），非系统铃声原文件
     static let builtins: [Builtin] = [
-        Builtin(file: "paiban-classic.wav", label: "经典铃"),
-        Builtin(file: "paiban-beep.wav", label: "电子滴滴"),
-        Builtin(file: "paiban-piano.wav", label: "柔和钢琴"),
-        Builtin(file: "paiban-birds.wav", label: "鸟鸣啁啾"),
+        Builtin(file: "paiban-gentle-wake.wav", label: "柔和唤醒"),
+        Builtin(file: "paiban-piano.wav", label: "清晨钢琴"),
+        Builtin(file: "paiban-marimba.wav", label: "木琴晨光"),
+        Builtin(file: "paiban-waves.wav", label: "海浪轻拍"),
+        Builtin(file: "paiban-birds.wav", label: "林间鸟鸣"),
+        Builtin(file: "paiban-sunrise.wav", label: "日出旋律"),
+        Builtin(file: "paiban-crystal.wav", label: "水晶铃音"),
+        Builtin(file: "paiban-classic.wav", label: "经典双铃"),
+        Builtin(file: "paiban-beep.wav", label: "电子节拍"),
+        Builtin(file: "paiban-focus.wav", label: "清醒脉冲"),
     ]
     static func label(file: String?, storedLabel: String?) -> String {
         guard let file else { return "系统默认" }
