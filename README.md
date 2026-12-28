@@ -8,12 +8,20 @@
 
 ## 下载
 
-最新版未签名 IPA 在 GitHub Actions 编译产物里下载：
+最新版未签名 IPA 可直接下载（无需登录 GitHub）：
 
-- [打开 Actions 编译记录](https://github.com/lianggeyue/paiban-ipa/actions/workflows/build-ipa.yml)，点开最新一次**成功**记录，在页面底部 **Artifacts** 下载 `Paiban-unsigned-ipa`，解压得到 `.ipa`。
+- **直接下载：[Paiban-unsigned.ipa](https://github.com/lianggeyue/paiban-ipa/releases/download/latest/Paiban-unsigned.ipa)**（每次编译成功自动更新到 Release「倒班日历最新版」）
+- 也可以在 [Actions 编译记录](https://github.com/lianggeyue/paiban-ipa/actions/workflows/build-ipa.yml) 的成功记录底部 Artifacts 下载压缩包。
 - 下载后用全能签等工具以自己的证书签名安装。签名时保留小组件扩展；若证书是单 App ID 显式描述文件，扩展包名需能被证书覆盖，否则可能装不上或扩展被删。
 
 ## 版本介绍
+
+### v4.2（2026-12-28）
+- 周期设置逐天行去掉闹钟时间与开关，只留班次下拉；闹钟统一在「是否开启倒班闹钟」按班次设置。
+- 闹钟铃声选择（每班次可选，带试听）：内置经典铃/电子滴滴/柔和钢琴/鸟鸣啁啾，也可选择本地音频文件导入（转码存 Library/Sounds，截取前 29 秒）。
+- 闹钟时间改 24 小时制（HH:mm 滚轮选择）。
+- 每班次闹钟增加响铃日期：当天（默认）/前一天/后一天——如夜班提前一天上，明天夜班选前一天 23:00 响。
+- 编译成功自动发布到 Release，IPA 可直接下载。
 
 ### v4.1（2026-12-28）
 - 自定义排班精简：删规则组设置/名称、添加规则组、我的班组、其他班组设置，取消应用次数（周期就是逐天序列，旧数据兼容迁移）。

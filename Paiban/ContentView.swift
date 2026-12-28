@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 
 private let brandBlue = Color(red: 0, green: 0.627, blue: 0.914) // #00A0E9
 
@@ -34,6 +35,131 @@ private struct EmptyGuide: View {
             Text("到「我的」里新建倒班方案，设置好周期和班次，日历和闹钟就会按你的排班显示。")
                 .font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center)
         }.padding(32)
+    }
+}
+
+
+// MARK: - 24 小时制时间选择 + 响铃日期 + 铃声
+
+/// 24 小时制时间按钮（HH:mm，点开滚轮选时/分，不出现 AM/PM）
+struct TimeField24: View {
+    @Binding var hour: Int
+    @Binding var minute: Int
+    var disabled: Bool = false
+    var onChange: () -> Void = {}
+    @State private var showPicker = false
+    var body: some View {
+        Button { showPicker = true } label: {
+            Text(String(format: "%02d:%02d", hour, minute))
+                .monospacedDigit()
+                .padding(.horizontal, 12).padding(.vertical, 6)
+                .background(Color(.systemGray6)).cornerRadius(8)
+        }
+        .buttonStyle(.plain).disabled(disabled).opacity(disabled ? 0.4 : 1)
+        .sheet(isPresented: $showPicker) {
+            VStack(spacing: 8) {
+                Text("选择时间（24小时制）").font(.headline).padding(.top)
+                HStack(spacing: 0) {
+                    Picker("时", selection: $hour) {
+                        ForEach(0..<24, id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
+                    }.pickerStyle(.wheel).frame(maxWidth: .infinity)
+                    Text(":").font(.title2)
+                    Picker("分", selection: $minute) {
+                        ForEach(0..<60, id: \.self) { Text(String(format: "%02d", $0)).tag($0) }
+                    }.pickerStyle(.wheel).frame(maxWidth: .infinity)
+                }
+                Button("确定") { showPicker = false; onChange() }
+                    .buttonStyle(.borderedProminent).tint(brandBlue).padding(.bottom)
+            }
+            .presentationDetents([.height(320)])
+            .onChange(of: hour) { _, _ in onChange() }
+            .onChange(of: minute) { _, _ in onChange() }
+        }
+    }
+}
+
+/// 一个班次的闹钟设置：时间(24h) + 响铃日期(当天/前一天/后一天) + 开关 + 铃声(内置/本地/试听)
+struct ShiftAlarmControls: View {
+    @Binding var hour: Int
+    @Binding var minute: Int
+    @Binding var enabled: Bool
+    @Binding var dayOffset: Int
+    @Binding var soundName: String?
+    @Binding var soundLabel: String?
+    var onChange: () -> Void = {}
+    @ObservedObject private var preview = SoundPreview.shared
+    @State private var showImporter = false
+    @State private var importError: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                TimeField24(hour: $hour, minute: $minute, disabled: !enabled, onChange: onChange)
+                Menu {
+                    Button("当天") { dayOffset = 0; onChange() }
+                    Button("前一天") { dayOffset = -1; onChange() }
+                    Button("后一天") { dayOffset = 1; onChange() }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(offsetText)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color(.systemGray6)).cornerRadius(8)
+                }.disabled(!enabled).opacity(enabled ? 1 : 0.4)
+                Spacer()
+                Toggle("", isOn: Binding(get: { enabled },
+                                         set: { enabled = $0; onChange() })).labelsHidden()
+            }
+            HStack(spacing: 10) {
+                Text("铃声").foregroundStyle(.secondary).font(.subheadline)
+                Menu {
+                    Button("系统默认") { soundName = nil; soundLabel = nil; onChange() }
+                    ForEach(AlarmSounds.builtins) { b in
+                        Button(b.label) { soundName = b.file; soundLabel = b.label; onChange() }
+                    }
+                    Button("选择本地铃声…") { showImporter = true }
+                } label: {
+                    HStack(spacing: 3) {
+                        Text(AlarmSounds.label(file: soundName, storedLabel: soundLabel))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.up.chevron.down").font(.caption2)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(Color(.systemGray6)).cornerRadius(8)
+                }.disabled(!enabled).opacity(enabled ? 1 : 0.4)
+                if soundName != nil {
+                    Button {
+                        preview.toggle(file: soundName)
+                    } label: {
+                        Image(systemName: preview.playingFile == soundName ? "stop.circle" : "play.circle")
+                            .font(.title3).foregroundStyle(brandBlue)
+                    }.buttonStyle(.plain)
+                }
+                Spacer()
+            }
+            if let importError {
+                Text(importError).font(.caption).foregroundStyle(.red)
+            }
+        }
+        .fileImporter(isPresented: $showImporter,
+                      allowedContentTypes: [.audio]) { result in
+            switch result {
+            case .success(let url):
+                Task {
+                    if let (file, label) = await AlarmSounds.importLocalSound(from: url) {
+                        soundName = file; soundLabel = label; importError = nil; onChange()
+                    } else {
+                        importError = "这个音频导入失败，换个文件试试（支持 mp3/m4a/wav 等）"
+                    }
+                }
+            case .failure:
+                importError = "没有选中文件"
+            }
+        }
+    }
+    private var offsetText: String {
+        switch dayOffset { case -1: return "前一天"; case 1: return "后一天"; default: return "当天" }
     }
 }
 
@@ -77,7 +203,7 @@ struct CalendarTab: View {
                     .font(.subheadline).opacity(0.9)
                 Text(shift?.name ?? "未设置班次").font(.largeTitle.bold())
                 if let s = shift {
-                    Text(s.alarmEnabled ? "闹钟 \(s.alarmText)" : "不响闹钟").font(.subheadline)
+                    Text(s.alarmEnabled ? "闹钟 \(s.dayOffset == 0 ? "" : s.dayOffsetText + " ")\(s.alarmText)" : "不响闹钟").font(.subheadline)
                 }
             }
             Spacer()
@@ -187,7 +313,7 @@ struct CalendarTab: View {
                 Circle().fill(shift?.color ?? .gray).frame(width: 14, height: 14)
                 Text(shift?.name ?? "无班次").font(.title3.bold())
                 Spacer()
-                if let s = shift { Text(s.alarmEnabled ? "闹钟 \(s.alarmText)" : "不响").foregroundStyle(.secondary) }
+                if let s = shift { Text(s.alarmEnabled ? "闹钟 \(s.dayOffset == 0 ? "" : s.dayOffsetText + " ")\(s.alarmText)" : "不响").foregroundStyle(.secondary) }
             }
             Menu {
                 ForEach(store.config.shifts) { s in
@@ -221,17 +347,23 @@ struct AlarmTab: View {
                     List {
                         Section("班次闹钟") {
                             ForEach(store.config.shifts) { shift in
-                                HStack {
-                                    Circle().fill(shift.color).frame(width: 12, height: 12)
-                                    Text(shift.name)
-                                    Spacer()
-                                    DatePicker("", selection: timeBinding(shift), displayedComponents: .hourAndMinute)
-                                        .labelsHidden().disabled(!shift.alarmEnabled)
-                                    Toggle("", isOn: Binding(
-                                        get: { shift.alarmEnabled },
-                                        set: { var u = shift; u.alarmEnabled = $0; store.updateDefaultShift(u); autoReschedule() }))
-                                        .labelsHidden()
-                                }
+                                VStack(alignment: .leading, spacing: 8) {
+                                    HStack {
+                                        Circle().fill(shift.color).frame(width: 12, height: 12)
+                                        Text(shift.name).font(.headline)
+                                    }
+                                    ShiftAlarmControls(
+                                        hour: shiftBinding(shift, \.alarmHour),
+                                        minute: shiftBinding(shift, \.alarmMinute),
+                                        enabled: shiftBinding(shift, \.alarmEnabled),
+                                        dayOffset: Binding(
+                                            get: { shift.dayOffset },
+                                            set: { var u = shift; u.alarmDayOffset = $0
+                                                   store.updateDefaultShift(u); autoReschedule() }),
+                                        soundName: shiftBinding(shift, \.soundName),
+                                        soundLabel: shiftBinding(shift, \.soundLabel),
+                                        onChange: { autoReschedule() })
+                                }.padding(.vertical, 4)
                             }
                         }
                         Section {
@@ -253,20 +385,11 @@ struct AlarmTab: View {
         Task { await scheduler.reschedule(config: store.config,
                                           alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
     }
-    private func timeBinding(_ shift: ShiftType) -> Binding<Date> {
-        Binding(
-            get: {
-                Calendar.current.date(bySettingHour: shift.alarmHour,
-                                      minute: shift.alarmMinute, second: 0, of: Date()) ?? Date()
-            },
-            set: { d in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: d)
-                var u = shift
-                u.alarmHour = c.hour ?? 7
-                u.alarmMinute = c.minute ?? 0
-                store.updateDefaultShift(u)
-                autoReschedule()
-            })
+    private func shiftBinding<T>(_ shift: ShiftType,
+                                 _ keyPath: WritableKeyPath<ShiftType, T>) -> Binding<T> {
+        Binding(get: { shift[keyPath: keyPath] },
+                set: { var u = shift; u[keyPath: keyPath] = $0
+                       store.updateDefaultShift(u); autoReschedule() })
     }
 }
 
@@ -439,10 +562,6 @@ struct PlanEditor: View {
                                     .overlay(RoundedRectangle(cornerRadius: 4)
                                         .stroke(Color(.systemGray4)))
                                 }
-                                DatePicker("", selection: dayTimeBinding($day),
-                                           displayedComponents: .hourAndMinute)
-                                    .labelsHidden()
-                                Toggle("", isOn: $day.alarmEnabled).labelsHidden()
                             }
                             if customDayIDs.contains(day.id) {
                                 HStack(spacing: 8) {
@@ -469,18 +588,22 @@ struct PlanEditor: View {
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     ForEach(uniqueShiftNames, id: \.self) { name in
-                        HStack {
-                            Text(name)
-                            Spacer()
-                            DatePicker("", selection: shiftTimeBinding(name),
-                                       displayedComponents: .hourAndMinute)
-                                .labelsHidden()
-                                .disabled(!shiftAlarmOn(name))
-                            Toggle("", isOn: Binding(
-                                get: { shiftAlarmOn(name) },
-                                set: { setShiftAlarm(name, enabled: $0) }))
-                                .labelsHidden()
-                        }
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(name).font(.headline)
+                            ShiftAlarmControls(
+                                hour: Binding(get: { firstDay(name)?.alarmHour ?? 7 },
+                                              set: { setShiftAlarm(name, hour: $0) }),
+                                minute: Binding(get: { firstDay(name)?.alarmMinute ?? 0 },
+                                                set: { setShiftAlarm(name, minute: $0) }),
+                                enabled: Binding(get: { shiftAlarmOn(name) },
+                                                 set: { setShiftAlarm(name, enabled: $0) }),
+                                dayOffset: Binding(get: { firstDay(name)?.alarmDayOffset ?? 0 },
+                                                   set: { setShiftAlarm(name, dayOffset: $0) }),
+                                soundName: Binding(get: { firstDay(name)?.soundName },
+                                                   set: { setShiftAlarm(name, soundName: .some($0)) }),
+                                soundLabel: Binding(get: { firstDay(name)?.soundLabel },
+                                                    set: { setShiftAlarm(name, soundLabel: .some($0)) }))
+                        }.padding(.vertical, 4)
                     }
                 }
             }
@@ -506,7 +629,7 @@ struct PlanEditor: View {
                     }
                     DatePicker("周期起点（第1天）", selection: anchorBinding,
                                displayedComponents: .date)
-                    Text("周期起点对应第 1 天，日历按此往前后推算；班次旁的开关控制该班次是否响闹钟，时间为闹钟时间。保存后闹钟自动更新。")
+                    Text("周期起点对应第 1 天，日历按此往前后推算；闹钟在「是否开启倒班闹钟」里按班次设置：响铃日期可选当天/前一天/后一天（如夜班提前一天上，就选前一天）。保存后闹钟自动更新。")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -548,19 +671,6 @@ struct PlanEditor: View {
         while group.wrappedValue.days.count < n { group.wrappedValue.days.append(DayRule()) }
         while group.wrappedValue.days.count > n { group.wrappedValue.days.removeLast() }
     }
-    private func dayTimeBinding(_ day: Binding<DayRule>) -> Binding<Date> {
-        Binding(
-            get: {
-                Calendar.current.date(bySettingHour: day.wrappedValue.alarmHour,
-                                      minute: day.wrappedValue.alarmMinute,
-                                      second: 0, of: Date()) ?? Date()
-            },
-            set: { d in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: d)
-                day.wrappedValue.alarmHour = c.hour ?? 7
-                day.wrappedValue.alarmMinute = c.minute ?? 0
-            })
-    }
     private var anchorBinding: Binding<Date> {
         Binding(get: { Date(timeIntervalSince1970: draft.config.anchorTime) },
                 set: { draft.config.anchorTime =
@@ -586,28 +696,21 @@ struct PlanEditor: View {
     }
     private func shiftAlarmOn(_ name: String) -> Bool { firstDay(name)?.alarmEnabled ?? true }
     private func setShiftAlarm(_ name: String, enabled: Bool? = nil,
-                               hour: Int? = nil, minute: Int? = nil) {
+                               hour: Int? = nil, minute: Int? = nil,
+                               dayOffset: Int? = nil,
+                               soundName: String?? = nil,
+                               soundLabel: String?? = nil) {
         for g in draft.ruleGroups.indices {
             for d in draft.ruleGroups[g].days.indices
             where draft.ruleGroups[g].days[d].name.trimmingCharacters(in: .whitespaces) == name {
                 if let enabled { draft.ruleGroups[g].days[d].alarmEnabled = enabled }
                 if let hour { draft.ruleGroups[g].days[d].alarmHour = hour }
                 if let minute { draft.ruleGroups[g].days[d].alarmMinute = minute }
+                if let dayOffset { draft.ruleGroups[g].days[d].alarmDayOffset = dayOffset }
+                if let soundName { draft.ruleGroups[g].days[d].soundName = soundName }
+                if let soundLabel { draft.ruleGroups[g].days[d].soundLabel = soundLabel }
             }
         }
-    }
-    private func shiftTimeBinding(_ name: String) -> Binding<Date> {
-        Binding(
-            get: {
-                let d = firstDay(name)
-                return Calendar.current.date(bySettingHour: d?.alarmHour ?? 7,
-                                             minute: d?.alarmMinute ?? 0,
-                                             second: 0, of: Date()) ?? Date()
-            },
-            set: { date in
-                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
-                setShiftAlarm(name, hour: c.hour ?? 7, minute: c.minute ?? 0)
-            })
     }
     private func save() {
         if draft.name.trimmingCharacters(in: .whitespaces).isEmpty {

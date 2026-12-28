@@ -14,6 +14,16 @@ struct ShiftType: Identifiable, Codable, Hashable {
     var alarmEnabled: Bool = false
     var alarmHour: Int = 7
     var alarmMinute: Int = 0
+    /// 响铃日期偏移：0=当天（默认），-1=前一天，1=后一天（可选以兼容旧数据）
+    var alarmDayOffset: Int? = nil
+    /// 铃声文件名（内置 paiban-*.wav 或 Library/Sounds 里的本地铃声）；nil=系统默认
+    var soundName: String? = nil
+    var soundLabel: String? = nil
+
+    var dayOffset: Int { alarmDayOffset ?? 0 }
+    var dayOffsetText: String {
+        switch dayOffset { case -1: return "前一天"; case 1: return "后一天"; default: return "当天" }
+    }
 
     var color: Color { Color(hex: colorHex) }
     var alarmText: String { String(format: "%02d:%02d", alarmHour, alarmMinute) }
@@ -93,7 +103,9 @@ final class ShiftStore: ObservableObject {
             var plan = ShiftPlan(name: "我的倒班", isDefault: true, config: cfg)
             let days = cfg.cycle.compactMap { cfg.shiftType(id: $0) }.map {
                 DayRule(name: $0.name, alarmEnabled: $0.alarmEnabled,
-                        alarmHour: $0.alarmHour, alarmMinute: $0.alarmMinute)
+                        alarmHour: $0.alarmHour, alarmMinute: $0.alarmMinute,
+                        alarmDayOffset: $0.alarmDayOffset,
+                        soundName: $0.soundName, soundLabel: $0.soundLabel)
             }
             plan.ruleGroups = [RuleGroup(name: "规则组1", days: days.isEmpty ? [DayRule()] : days)]
             plan.teams = [ShiftTeam(name: "我的班组")]
@@ -155,6 +167,9 @@ final class ShiftStore: ObservableObject {
                 plans[i].ruleGroups[g].days[d].alarmEnabled = shift.alarmEnabled
                 plans[i].ruleGroups[g].days[d].alarmHour = shift.alarmHour
                 plans[i].ruleGroups[g].days[d].alarmMinute = shift.alarmMinute
+                plans[i].ruleGroups[g].days[d].alarmDayOffset = shift.alarmDayOffset
+                plans[i].ruleGroups[g].days[d].soundName = shift.soundName
+                plans[i].ruleGroups[g].days[d].soundLabel = shift.soundLabel
             }
         }
     }
@@ -175,6 +190,9 @@ struct DayRule: Identifiable, Codable, Hashable {
     var alarmEnabled: Bool = true
     var alarmHour: Int = 7
     var alarmMinute: Int = 0
+    var alarmDayOffset: Int? = nil
+    var soundName: String? = nil
+    var soundLabel: String? = nil
 }
 
 struct RuleGroup: Identifiable, Codable, Hashable {
@@ -222,7 +240,10 @@ struct ShiftPlan: Identifiable, Codable {
                                           colorHex: palette[shifts.count % palette.count],
                                           alarmEnabled: day.alarmEnabled && alarmsOn,
                                           alarmHour: day.alarmHour,
-                                          alarmMinute: day.alarmMinute)
+                                          alarmMinute: day.alarmMinute,
+                                          alarmDayOffset: day.alarmDayOffset,
+                                          soundName: day.soundName,
+                                          soundLabel: day.soundLabel)
                         shifts.append(s)
                         cycle.append(s.id)
                     }

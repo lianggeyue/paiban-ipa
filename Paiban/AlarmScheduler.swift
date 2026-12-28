@@ -1,5 +1,6 @@
 import Foundation
 import AlarmKit
+import ActivityKit
 import SwiftUI
 
 /// 按用户自建班次周期排真闹钟（AlarmKit, iOS 26.1+）
@@ -39,10 +40,12 @@ final class AlarmScheduler: ObservableObject {
         let cal = Calendar.current
         var newIDs: [String] = []
         var firstNext: Date?
-        for offset in 0..<daysAhead {
+        for offset in -1..<daysAhead {
             guard let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: Date())) else { continue }
             guard let shift = ShiftEngine.shift(on: day, config: config), shift.alarmEnabled else { continue }
-            var comps = cal.dateComponents([.year, .month, .day], from: day)
+            // 响铃日期偏移：夜班提前一天上时选「前一天」，如明天夜班今天23:00响
+            guard let ringDay = cal.date(byAdding: .day, value: shift.dayOffset, to: day) else { continue }
+            var comps = cal.dateComponents([.year, .month, .day], from: ringDay)
             comps.hour = shift.alarmHour; comps.minute = shift.alarmMinute; comps.second = 0
             guard let fire = cal.date(from: comps), fire > Date().addingTimeInterval(30) else { continue }
 
@@ -67,7 +70,7 @@ final class AlarmScheduler: ObservableObject {
                 attributes: attributes,
                 stopIntent: nil,
                 secondaryIntent: nil,
-                sound: .default)
+                sound: shift.soundName.map { AlertConfiguration.AlertSound.named($0) } ?? .default)
             let id = UUID()
             do {
                 _ = try await manager.schedule(id: id, configuration: cfg)
