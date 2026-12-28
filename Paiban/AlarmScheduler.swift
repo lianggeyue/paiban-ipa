@@ -15,7 +15,7 @@ final class AlarmScheduler: ObservableObject {
         do {
             let state = try await manager.requestAuthorization()
             guard state == .authorized else {
-                status = "没拿到闹钟权限：去 设置→App→排班日历 打开「闹钟」"
+                status = "没拿到闹钟权限：去 设置→App→倒班日历 打开「闹钟」"
                 return
             }
         } catch {

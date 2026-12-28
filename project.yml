@@ -24,7 +24,7 @@ targets:
     info:
       path: Paiban/Info.plist
       properties:
-        CFBundleDisplayName: 排班日历
+        CFBundleDisplayName: 倒班日历
         UILaunchStoryboardName: ""
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -54,8 +54,8 @@ targets:
     info:
       path: PaibanWidget/Info.plist
       properties:
-        CFBundleDisplayName: 排班日历小组件
-        NSAlarmKitUsageDescription: 显示排班日历闹钟的倒计时和稍后提醒状态。
+        CFBundleDisplayName: 倒班日历小组件
+        NSAlarmKitUsageDescription: 显示倒班日历闹钟的倒计时和稍后提醒状态。
         NSSupportsLiveActivities: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension

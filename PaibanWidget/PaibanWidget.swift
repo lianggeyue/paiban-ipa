@@ -60,7 +60,7 @@ struct ShiftWidget: Widget {
         StaticConfiguration(kind: "ShiftWidget", provider: ShiftProvider()) { entry in
             ShiftWidgetView(entry: entry)
         }
-        .configurationDisplayName("排班日历")
+        .configurationDisplayName("倒班日历")
         .description("今天什么班、闹钟几点")
         .supportedFamilies([.systemSmall, .systemMedium])
     }
@@ -74,7 +74,7 @@ struct PaibanLiveActivity: Widget {
             HStack {
                 Image(systemName: "alarm.fill").foregroundStyle(.orange)
                 VStack(alignment: .leading) {
-                    Text(context.attributes.metadata?.shiftLabel ?? "排班日历").bold()
+                    Text(context.attributes.metadata?.shiftLabel ?? "倒班日历").bold()
                     Text("闹钟").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -88,7 +88,7 @@ struct PaibanLiveActivity: Widget {
                     Image(systemName: "alarm.fill").foregroundStyle(.orange)
                 }
                 DynamicIslandExpandedRegion(.center) {
-                    Text(context.attributes.metadata?.shiftLabel ?? "排班日历")
+                    Text(context.attributes.metadata?.shiftLabel ?? "倒班日历")
                 }
             } compactLeading: {
                 Image(systemName: "alarm.fill").foregroundStyle(.orange)
