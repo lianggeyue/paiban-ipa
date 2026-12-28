@@ -30,6 +30,14 @@ targets:
           UIApplicationSupportsMultipleScenes: false
         NSAlarmKitUsageDescription: 按你的排班在起床时间响真闹钟，静音和勿扰模式下也能叫醒你。
         NSSupportsLiveActivities: true
+        CFBundleIcons:
+          CFBundlePrimaryIcon:
+            CFBundleIconName: AppIcon
+            CFBundleIconFiles:
+              - AppIcon60x60
+              - AppIcon40x40
+              - AppIcon29x29
+              - AppIcon20x20
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangpeng.paiban
@@ -53,6 +61,32 @@ targets:
             sips -z $px $px "$DIR/AppIcon-1024.png" --out "$DIR/AppIcon-$px.png" >/dev/null
           done
           ls -l "$DIR"
+    # 双保险：actool 之外再把松散图标 PNG 直接放进 .app 根目录，
+    # 与 Info.plist 的 CFBundleIconFiles 对应，签名工具一般不会动它们
+    postBuildScripts:
+      - name: Embed Loose App Icons
+        basedOnDependencyAnalysis: false
+        script: |
+          set -e
+          APP="$TARGET_BUILD_DIR/$WRAPPER_NAME"
+          SRC="$SRCROOT/Paiban/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+          if [ ! -f "$SRC" ]; then
+            base64 -D -i "$SRCROOT/Paiban/AppIcon-1024.png.b64" -o /tmp/AppIcon-1024.png
+            SRC=/tmp/AppIcon-1024.png
+          fi
+          sips -z 180 180 "$SRC" --out "$APP/AppIcon60x60@3x.png" >/dev/null
+          sips -z 120 120 "$SRC" --out "$APP/AppIcon60x60@2x.png" >/dev/null
+          sips -z 120 120 "$SRC" --out "$APP/AppIcon40x40@3x.png" >/dev/null
+          sips -z 80 80 "$SRC" --out "$APP/AppIcon40x40@2x.png" >/dev/null
+          sips -z 87 87 "$SRC" --out "$APP/AppIcon29x29@3x.png" >/dev/null
+          sips -z 58 58 "$SRC" --out "$APP/AppIcon29x29@2x.png" >/dev/null
+          sips -z 60 60 "$SRC" --out "$APP/AppIcon20x20@3x.png" >/dev/null
+          sips -z 40 40 "$SRC" --out "$APP/AppIcon20x20@2x.png" >/dev/null
+          cp "$SRC" "$APP/AppIcon1024.png"
+          echo "=== ICON CHECK: loose icons in .app ==="
+          ls -l "$APP" | grep -i -E "icon|Assets.car" || echo "NO ICON FILES FOUND"
+          echo "=== ICON CHECK: Info.plist CFBundleIcons ==="
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP/Info.plist" || echo "NO CFBundleIcons IN PLIST"
     dependencies:
       - target: PaibanWidget
         embed: true

@@ -74,37 +74,89 @@ enum ShiftEngine {
 
 @MainActor
 final class ShiftStore: ObservableObject {
-    @Published var config: ShiftConfig {
-        didSet { save() }
-    }
-    private let key = "shiftConfig.v3"
+    @Published var plans: [ShiftPlan] { didSet { save() } }
+    private let key = "shiftPlans.v4"
+    private let legacyKey = "shiftConfig.v3"
 
     init() {
-        // 清除旧版预设数据，避免残留
         for k in ["anchorTime", "wakeZhong", "wakeBai", "wakeYe",
                   "wakeZhongEnabled", "wakeBaiEnabled", "wakeYeEnabled"] {
             UserDefaults.standard.removeObject(forKey: k)
         }
         if let data = UserDefaults.standard.data(forKey: key),
-           let cfg = try? JSONDecoder().decode(ShiftConfig.self, from: data) {
-            config = cfg
+           let saved = try? JSONDecoder().decode([ShiftPlan].self, from: data) {
+            plans = saved
+        } else if let data = UserDefaults.standard.data(forKey: legacyKey),
+                  let cfg = try? JSONDecoder().decode(ShiftConfig.self, from: data),
+                  cfg.isConfigured {
+            // v3 已设置的班次迁移为一个默认方案，不丢数据
+            var plan = ShiftPlan(name: "我的倒班", isDefault: true, config: cfg)
+            let days = cfg.cycle.compactMap { cfg.shiftType(id: $0) }.map {
+                DayRule(name: $0.name, alarmEnabled: $0.alarmEnabled,
+                        alarmHour: $0.alarmHour, alarmMinute: $0.alarmMinute)
+            }
+            plan.ruleGroups = [RuleGroup(name: "规则组1", days: days.isEmpty ? [DayRule()] : days)]
+            plan.teams = [ShiftTeam(name: "我的班组")]
+            plans = [plan]
         } else {
-            config = ShiftConfig()
+            plans = []
         }
     }
     private func save() {
-        if let data = try? JSONEncoder().encode(config) {
+        if let data = try? JSONEncoder().encode(plans) {
             UserDefaults.standard.set(data, forKey: key)
         }
     }
-    func setOverride(_ shiftID: UUID?, on date: Date) {
-        let k = ShiftEngine.dayKey(date)
-        if let shiftID { config.overrides[k] = shiftID } else { config.overrides.removeValue(forKey: k) }
+    var defaultPlan: ShiftPlan? { plans.first { $0.isDefault } ?? plans.first }
+    /// 日历/闹钟使用的配置 = 默认方案
+    var config: ShiftConfig { defaultPlan?.config ?? ShiftConfig() }
+
+    func savePlan(_ plan: ShiftPlan) {
+        var p = plan
+        p.rebuildConfig()
+        if p.isDefault {
+            for i in plans.indices where plans[i].id != p.id { plans[i].isDefault = false }
+        }
+        if let i = plans.firstIndex(where: { $0.id == p.id }) {
+            plans[i] = p
+        } else {
+            if plans.isEmpty { p.isDefault = true }
+            plans.append(p)
+        }
+        if !plans.contains(where: { $0.isDefault }), !plans.isEmpty {
+            plans[0].isDefault = true
+        }
     }
-    func deleteShift(id: UUID) {
-        config.shifts.removeAll { $0.id == id }
-        config.cycle.removeAll { $0 == id }
-        config.overrides = config.overrides.filter { $0.value != id }
+    func deletePlan(id: UUID) {
+        plans.removeAll { $0.id == id }
+        if !plans.contains(where: { $0.isDefault }), !plans.isEmpty {
+            plans[0].isDefault = true
+        }
+    }
+    func setDefault(id: UUID) {
+        for i in plans.indices { plans[i].isDefault = plans[i].id == id }
+    }
+    func setOverride(_ shiftID: UUID?, on date: Date) {
+        guard let pid = defaultPlan?.id,
+              let i = plans.firstIndex(where: { $0.id == pid }) else { return }
+        let k = ShiftEngine.dayKey(date)
+        if let shiftID { plans[i].config.overrides[k] = shiftID }
+        else { plans[i].config.overrides.removeValue(forKey: k) }
+    }
+    func updateDefaultShift(_ shift: ShiftType) {
+        guard let pid = defaultPlan?.id,
+              let i = plans.firstIndex(where: { $0.id == pid }),
+              let j = plans[i].config.shifts.firstIndex(where: { $0.id == shift.id }) else { return }
+        plans[i].config.shifts[j] = shift
+        // 同步回规则组里同名班次的闹钟时间
+        for g in plans[i].ruleGroups.indices {
+            for d in plans[i].ruleGroups[g].days.indices
+            where plans[i].ruleGroups[g].days[d].name == shift.name {
+                plans[i].ruleGroups[g].days[d].alarmEnabled = shift.alarmEnabled
+                plans[i].ruleGroups[g].days[d].alarmHour = shift.alarmHour
+                plans[i].ruleGroups[g].days[d].alarmMinute = shift.alarmMinute
+            }
+        }
     }
 }
 
@@ -114,3 +166,70 @@ struct PaibanAlarmMetadata: AlarmMetadata, Codable, Hashable, Sendable {
     init(shiftLabel: String) { self.shiftLabel = shiftLabel }
 }
 #endif
+
+// MARK: - v4 多倒班方案（我的倒班 / 自定义排班）
+
+struct DayRule: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String = ""
+    var alarmEnabled: Bool = true
+    var alarmHour: Int = 7
+    var alarmMinute: Int = 0
+}
+
+struct RuleGroup: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String = ""
+    var days: [DayRule] = [DayRule()]
+    var applyCount: Int = 1
+}
+
+struct ShiftTeam: Identifiable, Codable, Hashable {
+    var id: UUID = UUID()
+    var name: String = ""
+    var members: String = ""
+}
+
+struct ShiftPlan: Identifiable, Codable {
+    var id: UUID = UUID()
+    var name: String = ""
+    var company: String = ""
+    var tags: String = ""
+    var isDefault: Bool = false
+    var ruleGroups: [RuleGroup] = [RuleGroup()]
+    var teams: [ShiftTeam] = [ShiftTeam()]
+    var config: ShiftConfig = ShiftConfig()
+
+    var cycleDays: Int { config.cycle.count }
+    /// 由规则组重建班次与周期：同名班次合并，周期 = 各规则组逐天 × 应用次数
+    mutating func rebuildConfig() {
+        let palette = ["#F2994A", "#2D9CDB", "#5B5BD6", "#27AE60", "#EB5757",
+                       "#9B51E0", "#00A0E9", "#F2C94C", "#56CCF2", "#BB6BD9"]
+        var shifts: [ShiftType] = []
+        var cycle: [UUID] = []
+        for group in ruleGroups {
+            for _ in 0..<max(1, group.applyCount) {
+                for day in group.days {
+                    let name = day.name.trimmingCharacters(in: .whitespaces)
+                    guard !name.isEmpty else { continue }
+                    if let existing = shifts.first(where: { $0.name == name }) {
+                        cycle.append(existing.id)
+                    } else {
+                        let s = ShiftType(name: name,
+                                          colorHex: palette[shifts.count % palette.count],
+                                          alarmEnabled: day.alarmEnabled,
+                                          alarmHour: day.alarmHour,
+                                          alarmMinute: day.alarmMinute)
+                        shifts.append(s)
+                        cycle.append(s.id)
+                    }
+                }
+            }
+        }
+        // 保留仍有效的单日覆盖
+        let validIDs = Set(shifts.map(\.id))
+        config.overrides = config.overrides.filter { validIDs.contains($0.value) }
+        config.shifts = shifts
+        config.cycle = cycle
+    }
+}

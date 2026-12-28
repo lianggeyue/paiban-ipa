@@ -13,6 +13,10 @@ struct ShiftEntry: TimelineEntry {
 
 struct ShiftProvider: TimelineProvider {
     private func loadConfig() -> ShiftConfig? {
+        if let data = UserDefaults.standard.data(forKey: "shiftPlans.v4"),
+           let plans = try? JSONDecoder().decode([ShiftPlan].self, from: data) {
+            return (plans.first { $0.isDefault } ?? plans.first)?.config
+        }
         guard let data = UserDefaults.standard.data(forKey: "shiftConfig.v3") else { return nil }
         return try? JSONDecoder().decode(ShiftConfig.self, from: data)
     }
