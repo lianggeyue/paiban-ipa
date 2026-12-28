@@ -1,4 +1,6 @@
 name: Build unsigned IPA
+permissions:
+  contents: write
 on:
   workflow_dispatch:
   push:
@@ -35,3 +37,12 @@ jobs:
         with:
           name: Paiban-unsigned-ipa
           path: Paiban-unsigned.ipa
+      - name: Publish Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: 倒班日历最新版
+          body: |
+            未签名 IPA，下载后用全能签等工具以自己的证书签名安装，签名时保留小组件扩展。
+            版本介绍见仓库首页 README。
+          files: Paiban-unsigned.ipa
