@@ -1,0 +1,59 @@
+name: Paiban
+options:
+  bundleIdPrefix: com.wangpeng
+  deploymentTarget:
+    iOS: "26.0"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    CODE_SIGNING_ALLOWED: "NO"
+    CODE_SIGNING_REQUIRED: "NO"
+targets:
+  Paiban:
+    type: application
+    platform: iOS
+    sources:
+      - Paiban
+      - Shared
+    info:
+      path: Paiban/Info.plist
+      properties:
+        CFBundleDisplayName: 排班闹钟
+        UILaunchStoryboardName: ""
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSAlarmKitUsageDescription: 按你的排班在起床时间响真闹钟，静音和勿扰模式下也能叫醒你。
+        NSSupportsLiveActivities: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wangpeng.paiban
+        INFOPLIST_FILE: Paiban/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+    dependencies:
+      - target: PaibanWidget
+        embed: true
+  PaibanWidget:
+    type: app-extension
+    platform: iOS
+    sources:
+      - PaibanWidget
+      - Shared
+    info:
+      path: PaibanWidget/Info.plist
+      properties:
+        CFBundleDisplayName: 排班小组件
+        NSAlarmKitUsageDescription: 显示排班闹钟的倒计时和稍后提醒状态。
+        NSSupportsLiveActivities: true
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.wangpeng.paiban.widget
+        INFOPLIST_FILE: PaibanWidget/Info.plist
+        SKIP_INSTALL: "YES"
+schemes:
+  Paiban:
+    build:
+      targets:
+        Paiban: all
