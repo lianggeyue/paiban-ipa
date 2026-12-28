@@ -2,6 +2,7 @@ import Foundation
 import SwiftUI
 import Combine
 import WidgetKit
+import Security
 #if canImport(AlarmKit)
 import AlarmKit
 #endif
@@ -127,19 +128,121 @@ enum SharedStore {
     static let plansKey = "shiftPlans.v4"
     /// 签名证书不含 App Group 时返回 nil 或独立容器，小组件读不到数据
     static var suite: UserDefaults? { UserDefaults(suiteName: appGroup) }
+    /// App Groups 是否真的可用（签名带上该组时才有共享容器）
+    static var appGroupAvailable: Bool {
+        FileManager.default
+            .containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
+    }
+    private static func decode(_ data: Data?) -> [ShiftPlan]? {
+        guard let data,
+              let plans = try? JSONDecoder().decode([ShiftPlan].self, from: data),
+              !plans.isEmpty else { return nil }
+        return plans
+    }
+    /// 应用内读取：App Groups > 本地 > 钥匙串（恢复）
     static func loadPlans() -> [ShiftPlan]? {
-        for defaults in [suite, UserDefaults.standard] {
-            if let data = defaults?.data(forKey: plansKey),
-               let plans = try? JSONDecoder().decode([ShiftPlan].self, from: data),
-               !plans.isEmpty {
-                return plans
+        decode(suite?.data(forKey: plansKey))
+            ?? decode(UserDefaults.standard.data(forKey: plansKey))
+            ?? decode(KeychainStore.read())
+    }
+    /// 小组件读取顺序：App Groups > 钥匙串 > 手填参数（手填在小组件侧处理）
+    static func defaultConfig() -> ShiftConfig? {
+        let plans = decode(suite?.data(forKey: plansKey))
+            ?? decode(KeychainStore.read())
+        guard let plans else { return nil }
+        return (plans.first { $0.isDefault } ?? plans.first)?.config
+    }
+    /// 小组件同步自检：两条通道各自是否通
+    static var syncStatus: (appGroup: Bool, keychain: Bool) {
+        (appGroupAvailable, decode(KeychainStore.read()) != nil)
+    }
+}
+
+// MARK: - 钥匙串共享（第二通道，免费 ID 签名下提高小组件免设置成功率）
+//
+// 主应用与小组件扩展在 entitlements 里声明共同访问组
+// $(AppIdentifierPrefix)com.wangpeng.paiban。运行时不知道 Team 前缀，
+// 先写一个探针条目、读回它实际所在的访问组推导前缀，再拼出共同组名。
+// 读取时不指定访问组，系统会搜所有有权访问的组，能找到共同组里的条目。
+// 签名剥离了该权限时写入返回 missingEntitlement，静默失败不崩。
+
+enum KeychainStore {
+    private static let service = "com.wangpeng.paiban.shared"
+    private static let account = "shiftPlans.v4"
+    private static let probeAccount = "probe"
+
+    private static func baseQuery(account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: service,
+         kSecAttrAccount as String: account]
+    }
+
+    /// 推导共同访问组全名：<Team前缀>com.wangpeng.paiban
+    private static func sharedAccessGroup() -> String? {
+        // 先查已有条目（探针或数据）的访问组
+        for acct in [probeAccount, account] {
+            var q = baseQuery(account: acct)
+            q[kSecReturnAttributes as String] = true
+            q[kSecMatchLimit as String] = kSecMatchLimitOne
+            var item: CFTypeRef?
+            if SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+               let attrs = item as? [String: Any],
+               let group = attrs[kSecAttrAccessGroup as String] as? String,
+               let dot = group.firstIndex(of: ".") {
+                return String(group[...dot]) + "com.wangpeng.paiban"
             }
         }
-        return nil
+        // 没有任何条目：写探针（默认组）再读回推导
+        var add = baseQuery(account: probeAccount)
+        add[kSecValueData as String] = Data([1])
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        let status = SecItemAdd(add as CFDictionary, nil)
+        guard status == errSecSuccess || status == errSecDuplicateItem else { return nil }
+        return sharedAccessGroupAfterProbe()
     }
-    static func defaultConfig() -> ShiftConfig? {
-        guard let plans = loadPlans() else { return nil }
-        return (plans.first { $0.isDefault } ?? plans.first)?.config
+
+    private static func sharedAccessGroupAfterProbe() -> String? {
+        var q = baseQuery(account: probeAccount)
+        q[kSecReturnAttributes as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess,
+              let attrs = item as? [String: Any],
+              let group = attrs[kSecAttrAccessGroup as String] as? String,
+              let dot = group.firstIndex(of: ".") else { return nil }
+        return String(group[...dot]) + "com.wangpeng.paiban"
+    }
+
+    /// 写入方案 JSON 到共同访问组；失败静默返回 false
+    @discardableResult
+    static func write(_ data: Data) -> Bool {
+        guard let group = sharedAccessGroup() else { return false }
+        var query = baseQuery(account: account)
+        query[kSecAttrAccessGroup as String] = group
+        let attrs: [String: Any] = [
+            kSecValueData as String: data,
+            kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+        ]
+        let updateStatus = SecItemUpdate(query as CFDictionary, attrs as CFDictionary)
+        if updateStatus == errSecSuccess { return true }
+        guard updateStatus == errSecItemNotFound else { return false }
+        var add = query
+        for (k, v) in attrs { add[k] = v }
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+    }
+
+    /// 读取方案 JSON（不指定访问组，搜全部可访问组）；没有返回 nil
+    static func read() -> Data? {
+        var q = baseQuery(account: account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess else { return nil }
+        return item as? Data
+    }
+
+    static func delete() {
+        SecItemDelete(baseQuery(account: account) as CFDictionary)
     }
 }
 
@@ -179,6 +282,9 @@ final class ShiftStore: ObservableObject {
         if let data = try? JSONEncoder().encode(plans) {
             UserDefaults.standard.set(data, forKey: key)
             SharedStore.suite?.set(data, forKey: SharedStore.plansKey)
+            // 第二通道：钥匙串共同访问组（失败静默，状态在「我的」页自检里看）
+            if plans.isEmpty { KeychainStore.delete() }
+            else { KeychainStore.write(data) }
         }
         WidgetCenter.shared.reloadAllTimelines()
     }

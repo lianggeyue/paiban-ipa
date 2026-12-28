@@ -48,6 +48,8 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.wangpeng.paiban
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.wangpeng.paiban
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangpeng.paiban
@@ -107,6 +109,9 @@ targets:
           echo "=== APP GROUP CHECK: entitlements files ==="
           grep -A2 application-groups "$SRCROOT/Entitlements/Paiban.entitlements" || echo "NO APP GROUP ENTITLEMENT"
           grep -A2 application-groups "$SRCROOT/Entitlements/PaibanWidget.entitlements" || echo "NO WIDGET APP GROUP ENTITLEMENT"
+          echo "=== KEYCHAIN CHECK: keychain-access-groups ==="
+          grep -A2 keychain-access-groups "$SRCROOT/Entitlements/Paiban.entitlements" || echo "NO KEYCHAIN GROUP ENTITLEMENT"
+          grep -A2 keychain-access-groups "$SRCROOT/Entitlements/PaibanWidget.entitlements" || echo "NO WIDGET KEYCHAIN GROUP ENTITLEMENT"
           ls "$APP/PlugIns" || echo "NO PLUGINS DIR"
           echo "=== ICON CHECK: Info.plist CFBundleIcons ==="
           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP/Info.plist" || echo "NO CFBundleIcons IN PLIST"
@@ -131,15 +136,12 @@ targets:
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
-      path: Entitlements/Paiban.entitlements
-      properties:
-        com.apple.security.application-groups:
-          - group.com.wangpeng.paiban
-    entitlements:
       path: Entitlements/PaibanWidget.entitlements
       properties:
         com.apple.security.application-groups:
           - group.com.wangpeng.paiban
+        keychain-access-groups:
+          - $(AppIdentifierPrefix)com.wangpeng.paiban
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangpeng.paiban.widget

@@ -7,9 +7,9 @@ import AppIntents
 // 桌面小组件：整月倒班日历（大号）/ 两周（中号）/ 今日班次（小号）。
 // 数据来源优先级：
 // 1. App Groups（group.com.wangpeng.paiban）里的默认倒班方案；
-// 2. 读不到（签名证书不含 App Group）时，用长按「编辑小组件」里
-//    手填的周期班次 + 周期起点推算，不依赖 App Groups；
-// 3. 都没有才显示引导。
+// 2. 钥匙串共同访问组里的默认方案（免费 ID 签名时第二通道）；
+// 3. 都读不到时，用长按「编辑小组件」里手填的周期班次 + 周期起点推算；
+// 4. 都没有才显示引导。
 
 struct ShiftWidgetIntent: WidgetConfigurationIntent {
     static var title: LocalizedStringResource = "倒班日历设置"
@@ -226,7 +226,7 @@ struct ShiftWidgetView: View {
                 Text("长按小组件 →「编辑小组件」，填周期班次和周期起点，这里会显示整月排班。")
                     .font(.caption).foregroundStyle(.secondary)
                 if family != .systemSmall {
-                    Text("周期班次如「中中中早早早夜夜夜休休休」，不要填方案名；起点填周期第 1 天日期。也可在应用「我的」里设置默认方案（需签名带 App Groups）。")
+                    Text("周期班次如「中中中早早早夜夜夜休休休」，不要填方案名；起点填周期第 1 天日期。也可在应用「我的」里设置默认方案，签名保留扩展时小组件可免设置直接显示（同步状态在「我的」页底部可看）。")
                         .font(.caption2).foregroundStyle(.secondary)
                 }
             }

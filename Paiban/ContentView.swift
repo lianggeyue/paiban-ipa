@@ -484,6 +484,7 @@ struct MineTab: View {
                             .multilineTextAlignment(.center)
                         Button("新建倒班") { startNew() }
                             .buttonStyle(.borderedProminent).tint(brandBlue)
+                        syncStatusView
                     }.padding(32)
                 } else {
                     List {
@@ -496,6 +497,7 @@ struct MineTab: View {
                                 ForEach(others) { planRow($0) }
                             }
                         }
+                        Section("小组件同步") { syncStatusView }
                     }
                     .listStyle(.insetGrouped)
                 }
@@ -517,6 +519,24 @@ struct MineTab: View {
                     PlanEditor(store: store, scheduler: scheduler, plan: plan)
                 }
             }
+        }
+    }
+
+    /// 小组件同步自检：两条共享通道哪条通了
+    private var syncStatusView: some View {
+        let status = SharedStore.syncStatus
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: status.appGroup || status.keychain
+                      ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .foregroundStyle(status.appGroup || status.keychain ? .green : .orange)
+                Text(status.appGroup || status.keychain
+                     ? "小组件可免设置直接显示排班"
+                     : "小组件读不到方案，需长按编辑小组件手填周期")
+                    .font(.subheadline)
+            }
+            Text("App Groups：\(status.appGroup ? "可用" : "不可用")　钥匙串共享：\(status.keychain ? "已同步" : "未同步")")
+                .font(.caption).foregroundStyle(.secondary)
         }
     }
 
