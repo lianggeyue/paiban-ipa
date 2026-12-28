@@ -227,7 +227,7 @@ struct AlarmTab: View {
                         }
                         Section {
                             Button("按排班排未来36天真闹钟") {
-                                Task { await scheduler.reschedule(config: store.config) }
+                                Task { await scheduler.reschedule(config: store.config, alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
                             }.font(.headline)
                             Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
                             Text("改了班次、周期或闹钟时间后，点上面重新排。至少每36天打开一次续排。")
@@ -244,7 +244,7 @@ struct AlarmTab: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {
-                        Task { await scheduler.reschedule(config: store.config) }
+                        Task { await scheduler.reschedule(config: store.config, alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
                     } label: { Image(systemName: "plus").foregroundStyle(.white) }
                 }
             }
@@ -301,7 +301,7 @@ struct MineTab: View {
                         }
                         Section {
                             Button("按默认方案排未来36天真闹钟") {
-                                Task { await scheduler.reschedule(config: store.config) }
+                                Task { await scheduler.reschedule(config: store.config, alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
                             }.font(.headline)
                             Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
                         }
@@ -483,6 +483,29 @@ struct PlanEditor: View {
             }
             Section {
                 Toggle("是否设置为默认倒班", isOn: $draft.isDefault)
+                Toggle("是否开启倒班闹钟", isOn: Binding(
+                    get: { draft.alarmsOn },
+                    set: { draft.alarmEnabled = $0 }))
+                if draft.alarmsOn {
+                    if uniqueShiftNames.isEmpty {
+                        Text("先在上面填好班次名称，这里会按班次显示闹钟选项。")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    ForEach(uniqueShiftNames, id: \.self) { name in
+                        HStack {
+                            Text(name)
+                            Spacer()
+                            DatePicker("", selection: shiftTimeBinding(name),
+                                       displayedComponents: .hourAndMinute)
+                                .labelsHidden()
+                                .disabled(!shiftAlarmOn(name))
+                            Toggle("", isOn: Binding(
+                                get: { shiftAlarmOn(name) },
+                                set: { setShiftAlarm(name, enabled: $0) }))
+                                .labelsHidden()
+                        }
+                    }
+                }
             }
             Section {
                 Button {
@@ -565,6 +588,49 @@ struct PlanEditor: View {
         Binding(get: { Date(timeIntervalSince1970: draft.config.anchorTime) },
                 set: { draft.config.anchorTime =
                     Calendar.current.startOfDay(for: $0).timeIntervalSince1970 })
+    }
+    /// 排班里出现的班次（去重、按出现顺序）
+    private var uniqueShiftNames: [String] {
+        var seen: [String] = []
+        for g in draft.ruleGroups {
+            for d in g.days {
+                let n = d.name.trimmingCharacters(in: .whitespaces)
+                if !n.isEmpty && !seen.contains(n) { seen.append(n) }
+            }
+        }
+        return seen
+    }
+    private func firstDay(_ name: String) -> DayRule? {
+        for g in draft.ruleGroups {
+            if let d = g.days.first(where: {
+                $0.name.trimmingCharacters(in: .whitespaces) == name }) { return d }
+        }
+        return nil
+    }
+    private func shiftAlarmOn(_ name: String) -> Bool { firstDay(name)?.alarmEnabled ?? true }
+    private func setShiftAlarm(_ name: String, enabled: Bool? = nil,
+                               hour: Int? = nil, minute: Int? = nil) {
+        for g in draft.ruleGroups.indices {
+            for d in draft.ruleGroups[g].days.indices
+            where draft.ruleGroups[g].days[d].name.trimmingCharacters(in: .whitespaces) == name {
+                if let enabled { draft.ruleGroups[g].days[d].alarmEnabled = enabled }
+                if let hour { draft.ruleGroups[g].days[d].alarmHour = hour }
+                if let minute { draft.ruleGroups[g].days[d].alarmMinute = minute }
+            }
+        }
+    }
+    private func shiftTimeBinding(_ name: String) -> Binding<Date> {
+        Binding(
+            get: {
+                let d = firstDay(name)
+                return Calendar.current.date(bySettingHour: d?.alarmHour ?? 7,
+                                             minute: d?.alarmMinute ?? 0,
+                                             second: 0, of: Date()) ?? Date()
+            },
+            set: { date in
+                let c = Calendar.current.dateComponents([.hour, .minute], from: date)
+                setShiftAlarm(name, hour: c.hour ?? 7, minute: c.minute ?? 0)
+            })
     }
     private func save() {
         if draft.name.trimmingCharacters(in: .whitespaces).isEmpty {

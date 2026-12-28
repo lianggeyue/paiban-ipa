@@ -9,7 +9,15 @@ final class AlarmScheduler: ObservableObject {
     @Published var scheduledCount: Int = 0
     private let idsKey = "scheduledAlarmIDs"
 
-    func reschedule(config: ShiftConfig, daysAhead: Int = 36) async {
+    func reschedule(config: ShiftConfig, alarmsOn: Bool = true, daysAhead: Int = 36) async {
+        if !alarmsOn {
+            let old = UserDefaults.standard.stringArray(forKey: idsKey) ?? []
+            for s in old { if let id = UUID(uuidString: s) { try? AlarmManager.shared.cancel(id: id) } }
+            UserDefaults.standard.set([String](), forKey: idsKey)
+            scheduledCount = 0
+            status = "倒班闹钟已关闭，不排闹钟（在「我的→自定义排班」里开启）"
+            return
+        }
         guard config.isConfigured else {
             status = "还没有设置班次和周期，先到「我的」里添加"
             return

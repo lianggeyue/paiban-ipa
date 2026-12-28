@@ -196,6 +196,9 @@ struct ShiftPlan: Identifiable, Codable {
     var company: String = ""
     var tags: String = ""
     var isDefault: Bool = false
+    /// 是否开启倒班闹钟（nil=旧数据，按开启处理）
+    var alarmEnabled: Bool? = true
+    var alarmsOn: Bool { alarmEnabled ?? true }
     var ruleGroups: [RuleGroup] = [RuleGroup()]
     var teams: [ShiftTeam] = [ShiftTeam()]
     var config: ShiftConfig = ShiftConfig()
@@ -217,7 +220,7 @@ struct ShiftPlan: Identifiable, Codable {
                     } else {
                         let s = ShiftType(name: name,
                                           colorHex: palette[shifts.count % palette.count],
-                                          alarmEnabled: day.alarmEnabled,
+                                          alarmEnabled: day.alarmEnabled && alarmsOn,
                                           alarmHour: day.alarmHour,
                                           alarmMinute: day.alarmMinute)
                         shifts.append(s)
