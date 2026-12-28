@@ -27,11 +27,11 @@ final class AlarmScheduler: ObservableObject {
         do {
             let state = try await manager.requestAuthorization()
             guard state == .authorized else {
-                status = "没拿到闹钟权限：去 设置→App→倒班日历 打开「闹钟」"
+                status = "没拿到闹钟权限：去 设置→应用→倒班日历 打开「闹钟」"
                 return
             }
         } catch {
-            status = "请求闹钟权限失败：\(error.localizedDescription)"
+            status = "请求闹钟权限失败，请重新打开应用再试"
             return
         }
         let old = UserDefaults.standard.stringArray(forKey: idsKey) ?? []
@@ -77,7 +77,7 @@ final class AlarmScheduler: ObservableObject {
                 newIDs.append(id.uuidString)
                 if firstNext == nil { firstNext = fire }
             } catch {
-                status = "排闹钟失败：\(error.localizedDescription)"
+                status = "排闹钟失败，请检查闹钟权限后重试"
             }
         }
         UserDefaults.standard.set(newIDs, forKey: idsKey)

@@ -199,7 +199,7 @@ struct CalendarTab: View {
         let shift = ShiftEngine.shift(on: today, config: store.config)
         return HStack {
             VStack(alignment: .leading, spacing: 4) {
-                Text(today, format: .dateTime.month().day().weekday(.wide))
+                Text(ChineseDate.monthDayWeekday(today))
                     .font(.subheadline).opacity(0.9)
                 Text(shift?.name ?? "未设置班次").font(.largeTitle.bold())
                 if let s = shift {
@@ -222,7 +222,7 @@ struct CalendarTab: View {
         HStack {
             Button { monthOffset -= 1 } label: { Image(systemName: "chevron.left") }
             Spacer()
-            Text(monthDate, format: .dateTime.year().month()).font(.headline)
+            Text(ChineseDate.yearMonth(monthDate)).font(.headline)
             Spacer()
             Button { monthOffset += 1 } label: { Image(systemName: "chevron.right") }
             if monthOffset != 0 {
@@ -264,7 +264,7 @@ struct CalendarTab: View {
                 VStack(spacing: 2) {
                     Text("\(cal.component(.day, from: day))")
                         .font(.title3).fontWeight(isToday ? .bold : .regular)
-                    Text(lunarText(day)).font(.caption2).foregroundStyle(.secondary)
+                    Text(ChineseDate.lunar(day)).font(.caption2).foregroundStyle(.secondary)
                     Text(shift?.name ?? " ")
                         .font(.caption2).lineLimit(1)
                         .foregroundStyle(shift?.color ?? .secondary)
@@ -284,28 +284,13 @@ struct CalendarTab: View {
         Task { await scheduler.reschedule(config: store.config,
                                           alarmsOn: store.defaultPlan?.alarmsOn ?? true) }
     }
-    private func lunarText(_ date: Date) -> String {
-        let lunar = Calendar(identifier: .chinese)
-        let d = lunar.component(.day, from: date)
-        if d == 1 {
-            let m = lunar.component(.month, from: date)
-            let names = ["正月","二月","三月","四月","五月","六月","七月","八月","九月","十月","冬月","腊月"]
-            return names.indices.contains(m - 1) ? names[m - 1] : "初一"
-        }
-        let tens = ["初","十","廿","三十"]
-        let ones = ["","一","二","三","四","五","六","七","八","九","十"]
-        if d == 10 { return "初十" }
-        if d == 20 { return "二十" }
-        if d == 30 { return "三十" }
-        return tens[(d - 1) / 10] + ones[d % 10]
-    }
 
     private var detailCard: some View {
         let shift = ShiftEngine.shift(on: selected, config: store.config)
         let overridden = ShiftEngine.isOverride(on: selected, config: store.config)
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(selected, format: .dateTime.year().month().day().weekday(.wide)).font(.headline)
+                Text(ChineseDate.full(selected)).font(.headline)
                 Spacer()
                 if overridden { Text("已手动改").font(.caption).foregroundStyle(.orange) }
             }
@@ -458,7 +443,7 @@ struct MineTab: View {
     private func planRow(_ plan: ShiftPlan) -> some View {
         HStack(alignment: .top, spacing: 10) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("\(plan.name) (周期\(plan.cycleDays)天)")
+                Text("\(plan.name)（周期\(plan.cycleDays)天）")
                     .font(.body)
                 Text("公司名称：\(plan.company)").foregroundStyle(.secondary).font(.subheadline)
                 Text("标签：\(plan.tags)").foregroundStyle(.secondary).font(.subheadline)

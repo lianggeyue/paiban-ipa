@@ -27,6 +27,9 @@ targets:
       path: Paiban/Info.plist
       properties:
         CFBundleDisplayName: 倒班日历
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations:
+          - zh-Hans
         UILaunchStoryboardName: ""
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
@@ -40,6 +43,11 @@ targets:
               - AppIcon40x40
               - AppIcon29x29
               - AppIcon20x20
+    entitlements:
+      path: Entitlements/Paiban.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.wangpeng.paiban
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangpeng.paiban
@@ -96,6 +104,10 @@ targets:
           ls -l "$APP" | grep -E "\.wav" || echo "NO SOUND FILES FOUND"
           echo "=== ICON CHECK: loose icons in .app ==="
           ls -l "$APP" | grep -i -E "icon|Assets.car" || echo "NO ICON FILES FOUND"
+          echo "=== APP GROUP CHECK: entitlements files ==="
+          grep -A2 application-groups "$SRCROOT/Entitlements/Paiban.entitlements" || echo "NO APP GROUP ENTITLEMENT"
+          grep -A2 application-groups "$SRCROOT/Entitlements/PaibanWidget.entitlements" || echo "NO WIDGET APP GROUP ENTITLEMENT"
+          ls "$APP/PlugIns" || echo "NO PLUGINS DIR"
           echo "=== ICON CHECK: Info.plist CFBundleIcons ==="
           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP/Info.plist" || echo "NO CFBundleIcons IN PLIST"
     dependencies:
@@ -111,10 +123,23 @@ targets:
       path: PaibanWidget/Info.plist
       properties:
         CFBundleDisplayName: 倒班日历小组件
+        CFBundleDevelopmentRegion: zh-Hans
+        CFBundleLocalizations:
+          - zh-Hans
         NSAlarmKitUsageDescription: 显示倒班日历闹钟的倒计时和稍后提醒状态。
         NSSupportsLiveActivities: true
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: Entitlements/Paiban.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.wangpeng.paiban
+    entitlements:
+      path: Entitlements/PaibanWidget.entitlements
+      properties:
+        com.apple.security.application-groups:
+          - group.com.wangpeng.paiban
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.wangpeng.paiban.widget

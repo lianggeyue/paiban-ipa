@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Combine
+import WidgetKit
 #if canImport(AlarmKit)
 import AlarmKit
 #endif
@@ -82,6 +83,66 @@ enum ShiftEngine {
     }
 }
 
+
+// MARK: - 中文日期 / 农历（不跟随系统语言，界面全中文）
+
+enum ChineseDate {
+    static let weekdays = ["星期日","星期一","星期二","星期三","星期四","星期五","星期六"]
+    static func weekday(_ date: Date) -> String {
+        weekdays[Calendar.current.component(.weekday, from: date) - 1]
+    }
+    static func monthDayWeekday(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.month, .day], from: date)
+        return "\(c.month ?? 0)月\(c.day ?? 0)日 \(weekday(date))"
+    }
+    static func yearMonth(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month], from: date)
+        return "\(c.year ?? 0)年\(c.month ?? 0)月"
+    }
+    static func full(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
+        return "\(c.year ?? 0)年\(c.month ?? 0)月\(c.day ?? 0)日 \(weekday(date))"
+    }
+    static func lunar(_ date: Date) -> String {
+        let lunar = Calendar(identifier: .chinese)
+        let d = lunar.component(.day, from: date)
+        if d == 1 {
+            let m = lunar.component(.month, from: date)
+            let names = ["正月","二月","三月","四月","五月","六月","七月","八月","九月","十月","冬月","腊月"]
+            return names.indices.contains(m - 1) ? names[m - 1] : "初一"
+        }
+        if d == 10 { return "初十" }
+        if d == 20 { return "二十" }
+        if d == 30 { return "三十" }
+        let tens = ["初","十","廿","三十"]
+        let ones = ["","一","二","三","四","五","六","七","八","九","十"]
+        return tens[(d - 1) / 10] + ones[d % 10]
+    }
+}
+
+// MARK: - App Groups 共享（小组件读默认方案）
+
+enum SharedStore {
+    static let appGroup = "group.com.wangpeng.paiban"
+    static let plansKey = "shiftPlans.v4"
+    /// 签名证书不含 App Group 时返回 nil 或独立容器，小组件读不到数据
+    static var suite: UserDefaults? { UserDefaults(suiteName: appGroup) }
+    static func loadPlans() -> [ShiftPlan]? {
+        for defaults in [suite, UserDefaults.standard] {
+            if let data = defaults?.data(forKey: plansKey),
+               let plans = try? JSONDecoder().decode([ShiftPlan].self, from: data),
+               !plans.isEmpty {
+                return plans
+            }
+        }
+        return nil
+    }
+    static func defaultConfig() -> ShiftConfig? {
+        guard let plans = loadPlans() else { return nil }
+        return (plans.first { $0.isDefault } ?? plans.first)?.config
+    }
+}
+
 @MainActor
 final class ShiftStore: ObservableObject {
     @Published var plans: [ShiftPlan] { didSet { save() } }
@@ -93,8 +154,7 @@ final class ShiftStore: ObservableObject {
                   "wakeZhongEnabled", "wakeBaiEnabled", "wakeYeEnabled"] {
             UserDefaults.standard.removeObject(forKey: k)
         }
-        if let data = UserDefaults.standard.data(forKey: key),
-           let saved = try? JSONDecoder().decode([ShiftPlan].self, from: data) {
+        if let saved = SharedStore.loadPlans() {
             plans = saved
         } else if let data = UserDefaults.standard.data(forKey: legacyKey),
                   let cfg = try? JSONDecoder().decode(ShiftConfig.self, from: data),
@@ -113,11 +173,14 @@ final class ShiftStore: ObservableObject {
         } else {
             plans = []
         }
+        save() // 启动即同步一份到 App Groups，小组件马上能读
     }
     private func save() {
         if let data = try? JSONEncoder().encode(plans) {
             UserDefaults.standard.set(data, forKey: key)
+            SharedStore.suite?.set(data, forKey: SharedStore.plansKey)
         }
+        WidgetCenter.shared.reloadAllTimelines()
     }
     var defaultPlan: ShiftPlan? { plans.first { $0.isDefault } ?? plans.first }
     /// 日历/闹钟使用的配置 = 默认方案
