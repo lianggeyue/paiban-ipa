@@ -100,6 +100,8 @@ final class AlarmScheduler: ObservableObject {
         for offset in -1..<daysAhead {
             guard let day = cal.date(byAdding: .day, value: offset, to: cal.startOfDay(for: Date())) else { continue }
             guard let shift = ShiftEngine.shift(on: day, config: config), shift.alarmEnabled else { continue }
+            // 请假等标记选了当天不响：跳过这一天的闹钟（夜班前一天响也按班次日判断）
+            if config.mark(on: day)?.silenceAlarm == true { continue }
             // 响铃日期偏移：夜班提前一天上时选「前一天」，如明天夜班今天23:00响
             guard let ringDay = cal.date(byAdding: .day, value: shift.dayOffset, to: day) else { continue }
             var comps = cal.dateComponents([.year, .month, .day], from: ringDay)

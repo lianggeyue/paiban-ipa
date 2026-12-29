@@ -39,6 +39,10 @@ struct ShiftConfig: Codable {
     var anchorTime: Double = Date().timeIntervalSince1970
     /// 单日覆盖：yyyy-MM-dd -> 班次 id
     var overrides: [String: UUID] = [:]
+    /// 单日标记：yyyy-MM-dd -> 请假/调休/备注（可选以兼容旧数据，随共享数据同步小组件）
+    var marks: [String: DayMark]? = nil
+    var dayMarks: [String: DayMark] { marks ?? [:] }
+    func mark(on date: Date) -> DayMark? { dayMarks[ShiftEngine.dayKey(date)] }
 
     var isConfigured: Bool { !shifts.isEmpty && !cycle.isEmpty }
     func shiftType(id: UUID) -> ShiftType? { shifts.first { $0.id == id } }
@@ -84,6 +88,46 @@ enum ShiftEngine {
     }
 }
 
+
+/// 单日标记（调班换班靠单日覆盖，标记记录请假/调休/备注）
+struct DayMark: Codable, Hashable {
+    var kind: String = "备注"          // 请假 / 调休 / 备注
+    var note: String = ""
+    var silenceAlarm: Bool = false    // 请假默认当天不响闹钟，可改
+    var shortText: String { String(kind.prefix(1)) }
+}
+
+// MARK: - 中国法定节假日与调休（国务院办公厅公布安排）
+// 2026 年：国办发明电〔2025〕7号；2027 年：国办发明电〔2026〕10号。
+// 未公布年份（2028 起）不标注，等公布后更新数据。
+
+enum ChinaHoliday {
+    struct Info { var name: String?; var isRest: Bool; var isWorkday: Bool }
+    // 放假区间：(开始, 结束, 节日名)
+    private static let rests: [(String, String, String)] = [
+        ("2026-01-01","2026-01-03","元旦"), ("2026-02-15","2026-02-23","春节"),
+        ("2026-04-04","2026-04-06","清明"), ("2026-05-01","2026-05-05","劳动节"),
+        ("2026-06-19","2026-06-21","端午"), ("2026-09-25","2026-09-27","中秋"),
+        ("2026-10-01","2026-10-07","国庆"),
+        ("2027-01-01","2027-01-03","元旦"), ("2027-02-05","2027-02-13","春节"),
+        ("2027-04-03","2027-04-05","清明"), ("2027-05-01","2027-05-05","劳动节"),
+        ("2027-06-09","2027-06-09","端午"), ("2027-09-15","2027-09-15","中秋"),
+        ("2027-10-01","2027-10-07","国庆"),
+    ]
+    // 调休上班日
+    private static let workdays: Set<String> = [
+        "2026-01-04","2026-02-14","2026-02-28","2026-05-09","2026-09-20","2026-10-10",
+        "2027-01-31","2027-02-14","2027-05-08","2027-09-26","2027-10-09",
+    ]
+    static func info(on date: Date) -> Info? {
+        let key = ShiftEngine.dayKey(date)
+        if workdays.contains(key) { return Info(name: nil, isRest: false, isWorkday: true) }
+        for (start, end, name) in rests where key >= start && key <= end {
+            return Info(name: key == start ? name : nil, isRest: true, isWorkday: false)
+        }
+        return nil
+    }
+}
 
 // MARK: - 中文日期 / 农历（不跟随系统语言，界面全中文）
 
@@ -353,6 +397,14 @@ final class ShiftStore: ObservableObject {
         let k = ShiftEngine.dayKey(date)
         if let shiftID { plans[i].config.overrides[k] = shiftID }
         else { plans[i].config.overrides.removeValue(forKey: k) }
+    }
+    func setMark(_ mark: DayMark?, on date: Date) {
+        guard let pid = defaultPlan?.id,
+              let i = plans.firstIndex(where: { $0.id == pid }) else { return }
+        var marks = plans[i].config.dayMarks
+        let k = ShiftEngine.dayKey(date)
+        if let mark { marks[k] = mark } else { marks.removeValue(forKey: k) }
+        plans[i].config.marks = marks.isEmpty ? nil : marks
     }
     func updateDefaultShift(_ shift: ShiftType) {
         guard let pid = defaultPlan?.id,

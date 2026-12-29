@@ -248,6 +248,7 @@ struct CalendarTab: View {
     @ObservedObject var scheduler: AlarmScheduler
     @State private var monthOffset = 0
     @State private var selected = Calendar.current.startOfDay(for: Date())
+    @State private var noteDraft = ""
 
     private var monthDate: Date {
         Calendar.current.date(byAdding: .month, value: monthOffset,
@@ -281,7 +282,11 @@ struct CalendarTab: View {
                     .font(.subheadline).opacity(0.9)
                 Text(shift?.name ?? "未设置班次").font(.largeTitle.bold())
                 if let s = shift {
-                    Text(s.alarmEnabled ? "闹钟 \(s.dayOffset == 0 ? "" : s.dayOffsetText + " ")\(s.alarmText)" : "不响闹钟").font(.subheadline)
+                    let silenced = store.config.mark(on: today)?.silenceAlarm == true
+                    Text(silenced ? "已标记请假，闹钟不响" : (s.alarmEnabled ? "闹钟 \(s.dayOffset == 0 ? "" : s.dayOffsetText + " ")\(s.alarmText)" : "不响闹钟")).font(.subheadline)
+                }
+                if let mark = store.config.mark(on: today) {
+                    Text(mark.note.isEmpty ? mark.kind : "\(mark.kind)：\(mark.note)").font(.caption)
                 }
             }
             Spacer()
@@ -339,13 +344,37 @@ struct CalendarTab: View {
                 let isToday = cal.isDateInToday(day)
                 let isSel = cal.isDate(day, inSameDayAs: selected)
                 let shift = ShiftEngine.shift(on: day, config: store.config)
+                let holiday = ChinaHoliday.info(on: day)
+                let mark = store.config.mark(on: day)
                 VStack(spacing: 2) {
-                    Text("\(cal.component(.day, from: day))")
-                        .font(.title3).fontWeight(isToday ? .bold : .regular)
-                    Text(ChineseDate.lunar(day)).font(.caption2).foregroundStyle(.secondary)
-                    Text(shift?.name ?? " ")
+                    HStack(spacing: 2) {
+                        Text("\(cal.component(.day, from: day))")
+                            .font(.title3).fontWeight(isToday ? .bold : .regular)
+                            .foregroundStyle(holiday?.isRest == true ? .red : .primary)
+                        if holiday?.isRest == true {
+                            Text("休").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 3).padding(.vertical, 1)
+                                .background(Color.red.opacity(0.8)).clipShape(Capsule())
+                        } else if holiday?.isWorkday == true {
+                            Text("班").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
+                                .padding(.horizontal, 3).padding(.vertical, 1)
+                                .background(Color.orange).clipShape(Capsule())
+                        }
+                    }
+                    Text(holiday?.name ?? ChineseDate.lunar(day))
                         .font(.caption2).lineLimit(1)
-                        .foregroundStyle(shift?.color ?? .secondary)
+                        .foregroundStyle(holiday?.name != nil ? .red : .secondary)
+                    HStack(spacing: 2) {
+                        Text(shift?.name ?? " ")
+                            .font(.caption2).lineLimit(1)
+                            .foregroundStyle(shift?.color ?? .secondary)
+                        if let mark {
+                            Text(mark.shortText).font(.system(size: 9, weight: .bold))
+                                .foregroundStyle(.white)
+                                .frame(width: 14, height: 14)
+                                .background(Color.purple).clipShape(Circle())
+                        }
+                    }
                 }
                 .frame(maxWidth: .infinity).padding(.vertical, 6)
                 .opacity(inMonth ? 1 : 0.35)
@@ -390,8 +419,57 @@ struct CalendarTab: View {
                     .frame(maxWidth: .infinity).padding(.vertical, 10)
                     .background(brandBlue.opacity(0.12)).cornerRadius(10)
             }
-            Text("改完闹钟会自动更新。").font(.caption).foregroundStyle(.secondary)
+            markSection
+            Text("改完闹钟会自动更新。节假日为国务院公布的 2026-2027 年安排。").font(.caption).foregroundStyle(.secondary)
         }.padding()
+    }
+
+    /// 请假 / 调休 / 备注标记
+    private var markSection: some View {
+        let mark = store.config.mark(on: selected)
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                ForEach(["请假", "调休", "备注"], id: \.self) { kind in
+                    Button {
+                        if mark?.kind == kind {
+                            store.setMark(nil, on: selected)
+                        } else {
+                            store.setMark(DayMark(kind: kind, note: mark?.note ?? "",
+                                                  silenceAlarm: kind == "请假"),
+                                          on: selected)
+                        }
+                        autoReschedule()
+                    } label: {
+                        Text(kind).font(.subheadline.weight(.medium))
+                            .frame(maxWidth: .infinity).padding(.vertical, 8)
+                            .background(mark?.kind == kind ? Color.purple : Color.purple.opacity(0.12))
+                            .foregroundStyle(mark?.kind == kind ? .white : .purple)
+                            .cornerRadius(10)
+                    }
+                }
+            }
+            if let mark {
+                HStack {
+                    TextField("备注，如：和同事换班", text: $noteDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onAppear { noteDraft = mark.note }
+                    Button("保存备注") {
+                        var m = mark; m.note = noteDraft
+                        store.setMark(m, on: selected)
+                    }.font(.subheadline)
+                }
+                Toggle("这一天闹钟不响", isOn: Binding(
+                    get: { store.config.mark(on: selected)?.silenceAlarm ?? false },
+                    set: { on in
+                        var m = mark; m.silenceAlarm = on
+                        store.setMark(m, on: selected); autoReschedule()
+                    }))
+                .font(.subheadline)
+                Button("删除标记", role: .destructive) {
+                    store.setMark(nil, on: selected); noteDraft = ""; autoReschedule()
+                }.font(.subheadline)
+            }
+        }
     }
 }
 

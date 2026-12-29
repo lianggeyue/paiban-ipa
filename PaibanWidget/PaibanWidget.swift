@@ -203,6 +203,9 @@ struct ShiftWidgetView: View {
         Group {
             if let config = entry.config, config.isConfigured {
                 switch family {
+                case .accessoryInline: accessoryInline(config)
+                case .accessoryCircular: accessoryCircular(config)
+                case .accessoryRectangular: accessoryRectangular(config)
                 case .systemSmall: smallView(config)
                 case .systemMedium: mediumView(config)
                 default: largeView(config)
@@ -212,6 +215,58 @@ struct ShiftWidgetView: View {
             }
         }
         .containerBackground(Color(.systemBackground), for: .widget)
+    }
+
+    // MARK: 锁屏小组件
+    private func todayShift(_ config: ShiftConfig) -> (ShiftType?, DayMark?) {
+        (ShiftEngine.shift(on: entry.date, config: config), config.mark(on: entry.date))
+    }
+    private func accessoryInline(_ config: ShiftConfig) -> some View {
+        let (shift, mark) = todayShift(config)
+        let holiday = ChinaHoliday.info(on: entry.date)
+        var text = "今天 \(shift?.name ?? "无班次")"
+        if let mark { text += " · \(mark.kind)" }
+        else if let s = shift, s.alarmEnabled, !entry.manual { text += " · 闹钟 \(s.alarmText)" }
+        if let name = holiday?.name { text += " · \(name)" }
+        return Text(text)
+    }
+    private func accessoryCircular(_ config: ShiftConfig) -> some View {
+        let (shift, mark) = todayShift(config)
+        return ZStack {
+            AccessoryWidgetBackground()
+            VStack(spacing: 0) {
+                Text(String((shift?.name ?? "无").prefix(2)))
+                    .font(.system(size: 15, weight: .bold)).lineLimit(1)
+                Text(mark?.kind ?? (shift?.alarmEnabled == true && !entry.manual
+                     ? shift!.alarmText : ""))
+                    .font(.system(size: 9)).lineLimit(1)
+            }
+        }
+    }
+    private func accessoryRectangular(_ config: ShiftConfig) -> some View {
+        let (shift, mark) = todayShift(config)
+        let holiday = ChinaHoliday.info(on: entry.date)
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: entry.date)
+        let ts = tomorrow.flatMap { ShiftEngine.shift(on: $0, config: config) }
+        return VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 4) {
+                Image(systemName: "calendar")
+                Text(shift?.name ?? "无班次").font(.headline).lineLimit(1)
+                if let mark { Text(mark.kind).font(.caption.bold()) }
+                if let name = holiday?.name { Text(name).font(.caption) }
+                else if holiday?.isRest == true { Text("休").font(.caption) }
+                else if holiday?.isWorkday == true { Text("调休上班").font(.caption) }
+            }
+            if let s = shift, !entry.manual {
+                Text(mark?.silenceAlarm == true ? "闹钟不响"
+                     : (s.alarmEnabled
+                        ? "闹钟 \(s.dayOffset == 0 ? "" : s.dayOffsetText + " ")\(s.alarmText)"
+                        : "不响闹钟"))
+                    .font(.caption)
+            }
+            if let ts { Text("明天 \(ts.name)").font(.caption).foregroundStyle(.secondary) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private var guideView: some View {
@@ -276,10 +331,14 @@ struct ShiftWidgetView: View {
                 Circle().fill(shift?.color ?? .gray).frame(width: 10, height: 10)
                 Text(shift?.name ?? "无班次").font(.title.bold()).lineLimit(1)
             }
+            if let mark = config.mark(on: today) {
+                Text(mark.note.isEmpty ? mark.kind : "\(mark.kind)：\(mark.note)")
+                    .font(.caption.bold()).foregroundStyle(.purple).lineLimit(1)
+            }
             if let s = shift, !entry.manual {
-                Text(s.alarmEnabled
+                Text(config.mark(on: today)?.silenceAlarm == true ? "闹钟不响" : (s.alarmEnabled
                      ? "闹钟 \(s.dayOffset == 0 ? "" : s.dayOffsetText + " ")\(s.alarmText)"
-                     : "不响闹钟")
+                     : "不响闹钟"))
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
@@ -360,17 +419,34 @@ struct ShiftWidgetView: View {
         let isToday = cal.isDate(day, inSameDayAs: entry.date)
             && cal.isDate(entry.displayMonth, equalTo: entry.date, toGranularity: .month)
         let shift = ShiftEngine.shift(on: day, config: config)
+        let holiday = ChinaHoliday.info(on: day)
+        let mark = config.mark(on: day)
         return VStack(spacing: 1) {
             Text("\(cal.component(.day, from: day))")
                 .font(.system(size: compact ? 12 : 14,
                               weight: isToday ? .bold : .regular))
-                .foregroundStyle(isToday ? .white : .primary)
+                .foregroundStyle(isToday ? .white : (holiday?.isRest == true ? .red : .primary))
                 .frame(width: compact ? 20 : 24, height: compact ? 20 : 24)
                 .background(isToday ? widgetBlue : Color.clear)
                 .clipShape(Circle())
             if !compact {
-                Text(ChineseDate.lunar(day))
-                    .font(.system(size: 8)).foregroundStyle(.secondary).lineLimit(1)
+                Text(holiday?.name ?? ChineseDate.lunar(day))
+                    .font(.system(size: 8))
+                    .foregroundStyle(holiday?.name != nil ? .red : .secondary).lineLimit(1)
+            }
+            HStack(spacing: 1) {
+            if holiday?.isRest == true || holiday?.isWorkday == true {
+                Text(holiday?.isRest == true ? "休" : "班")
+                    .font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 2)
+                    .background(holiday?.isRest == true ? Color.red.opacity(0.8) : Color.orange)
+                    .clipShape(Capsule())
+            }
+            if let mark {
+                Text(mark.shortText)
+                    .font(.system(size: 8, weight: .bold)).foregroundStyle(.white)
+                    .frame(width: 12, height: 12)
+                    .background(Color.purple).clipShape(Circle())
             }
             if let s = shift {
                 Text(s.name)
@@ -382,6 +458,7 @@ struct ShiftWidgetView: View {
                     .clipShape(Capsule())
             } else {
                 Text(" ").font(.system(size: compact ? 9 : 10))
+            }
             }
         }
         .frame(maxWidth: .infinity)
@@ -396,8 +473,9 @@ struct ShiftWidget: Widget {
             ShiftWidgetView(entry: entry)
         }
         .configurationDisplayName("倒班日历")
-        .description("整月排班日历，今天什么班一目了然")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .description("整月排班日历与锁屏今日班次，今天什么班一目了然")
+        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
+                            .accessoryInline, .accessoryCircular, .accessoryRectangular])
     }
 }
 
@@ -407,8 +485,10 @@ struct PaibanLiveActivity: Widget {
             HStack {
                 Image(systemName: "alarm.fill").foregroundStyle(.orange)
                 VStack(alignment: .leading) {
-                    Text(context.attributes.metadata?.shiftLabel ?? "倒班闹钟").bold()
-                    Text("闹钟").font(.caption).foregroundStyle(.secondary)
+                    Text("\(context.attributes.metadata?.shiftLabel ?? "倒班")起床闹钟").bold()
+                    Text(context.state.mode == .countdown ? "稍后提醒倒计时中"
+                         : context.state.mode == .paused ? "已暂停" : "到时间了，该起床上班了")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer()
             }
