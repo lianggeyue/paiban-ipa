@@ -350,7 +350,7 @@ struct CalendarTab: View {
                     HStack(spacing: 2) {
                         Text("\(cal.component(.day, from: day))")
                             .font(.title3).fontWeight(isToday ? .bold : .regular)
-                            .foregroundStyle(holiday?.isRest == true ? .red : .primary)
+                            .foregroundStyle(holiday?.isRest == true ? Color.red : Color.primary)
                         if holiday?.isRest == true {
                             Text("休").font(.system(size: 9, weight: .bold)).foregroundStyle(.white)
                                 .padding(.horizontal, 3).padding(.vertical, 1)
@@ -363,7 +363,7 @@ struct CalendarTab: View {
                     }
                     Text(holiday?.name ?? ChineseDate.lunar(day))
                         .font(.caption2).lineLimit(1)
-                        .foregroundStyle(holiday?.name != nil ? .red : .secondary)
+                        .foregroundStyle(holiday?.name != nil ? Color.red : Color.secondary)
                     HStack(spacing: 2) {
                         Text(shift?.name ?? " ")
                             .font(.caption2).lineLimit(1)
@@ -443,7 +443,7 @@ struct CalendarTab: View {
                         Text(kind).font(.subheadline.weight(.medium))
                             .frame(maxWidth: .infinity).padding(.vertical, 8)
                             .background(mark?.kind == kind ? Color.purple : Color.purple.opacity(0.12))
-                            .foregroundStyle(mark?.kind == kind ? .white : .purple)
+                            .foregroundStyle(mark?.kind == kind ? Color.white : Color.purple)
                             .cornerRadius(10)
                     }
                 }

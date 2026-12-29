@@ -237,11 +237,15 @@ struct ShiftWidgetView: View {
             VStack(spacing: 0) {
                 Text(String((shift?.name ?? "无").prefix(2)))
                     .font(.system(size: 15, weight: .bold)).lineLimit(1)
-                Text(mark?.kind ?? (shift?.alarmEnabled == true && !entry.manual
-                     ? shift!.alarmText : ""))
+                Text(circularSub(shift: shift, mark: mark))
                     .font(.system(size: 9)).lineLimit(1)
             }
         }
+    }
+    private func circularSub(shift: ShiftType?, mark: DayMark?) -> String {
+        if let mark { return mark.kind }
+        if let shift, shift.alarmEnabled, !entry.manual { return shift.alarmText }
+        return ""
     }
     private func accessoryRectangular(_ config: ShiftConfig) -> some View {
         let (shift, mark) = todayShift(config)
@@ -425,14 +429,14 @@ struct ShiftWidgetView: View {
             Text("\(cal.component(.day, from: day))")
                 .font(.system(size: compact ? 12 : 14,
                               weight: isToday ? .bold : .regular))
-                .foregroundStyle(isToday ? .white : (holiday?.isRest == true ? .red : .primary))
+                .foregroundStyle(isToday ? Color.white : (holiday?.isRest == true ? Color.red : Color.primary))
                 .frame(width: compact ? 20 : 24, height: compact ? 20 : 24)
                 .background(isToday ? widgetBlue : Color.clear)
                 .clipShape(Circle())
             if !compact {
                 Text(holiday?.name ?? ChineseDate.lunar(day))
                     .font(.system(size: 8))
-                    .foregroundStyle(holiday?.name != nil ? .red : .secondary).lineLimit(1)
+                    .foregroundStyle(holiday?.name != nil ? Color.red : Color.secondary).lineLimit(1)
             }
             HStack(spacing: 1) {
             if holiday?.isRest == true || holiday?.isWorkday == true {
@@ -486,9 +490,16 @@ struct PaibanLiveActivity: Widget {
                 Image(systemName: "alarm.fill").foregroundStyle(.orange)
                 VStack(alignment: .leading) {
                     Text("\(context.attributes.metadata?.shiftLabel ?? "倒班")起床闹钟").bold()
-                    Text(context.state.mode == .countdown ? "稍后提醒倒计时中"
-                         : context.state.mode == .paused ? "已暂停" : "到时间了，该起床上班了")
-                        .font(.caption).foregroundStyle(.secondary)
+                    switch context.state.mode {
+                    case .countdown:
+                        Text("稍后提醒倒计时中").font(.caption).foregroundStyle(.secondary)
+                    case .paused:
+                        Text("已暂停").font(.caption).foregroundStyle(.secondary)
+                    case .alert:
+                        Text("到时间了，该起床上班了").font(.caption).foregroundStyle(.secondary)
+                    @unknown default:
+                        Text("倒班闹钟").font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 Spacer()
             }
