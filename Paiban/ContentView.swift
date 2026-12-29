@@ -432,7 +432,7 @@ struct AlarmTab: View {
                         }
                         Section {
                             Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
-                            Text("闹钟会根据排班自动更新，改了时间或开关不用手动操作。")
+                            Text("闹钟一次排足约半年，打开应用或系统后台刷新时会自动往后续排，不用手动操作。改了时间或开关也会自动更新。")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }

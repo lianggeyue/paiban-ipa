@@ -34,6 +34,10 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         NSAlarmKitUsageDescription: 按你的排班在起床时间响真闹钟，静音和勿扰模式下也能叫醒你。
+        BGTaskSchedulerPermittedIdentifiers:
+          - com.wangpeng.paiban.refresh
+        UIBackgroundModes:
+          - fetch
         NSSupportsLiveActivities: true
         CFBundleIcons:
           CFBundlePrimaryIcon:
@@ -120,6 +124,8 @@ targets:
           ls "$APP/PlugIns" || echo "NO PLUGINS DIR"
           echo "=== ICON CHECK: Info.plist CFBundleIcons ==="
           /usr/libexec/PlistBuddy -c "Print :CFBundleIcons" "$APP/Info.plist" || echo "NO CFBundleIcons IN PLIST"
+          echo "=== BG TASK CHECK: permitted identifiers ==="
+          /usr/libexec/PlistBuddy -c "Print :BGTaskSchedulerPermittedIdentifiers" "$APP/Info.plist" || echo "NO BG TASK ID IN PLIST"
     dependencies:
       - target: PaibanWidget
         embed: true
