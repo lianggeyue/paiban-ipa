@@ -245,6 +245,8 @@ struct ShiftWidgetView: View {
             }
             .buttonStyle(.plain)
             Text(ChineseDate.yearMonth(entry.displayMonth)).font(font)
+                .lineLimit(1).minimumScaleFactor(0.7)
+                .fixedSize(horizontal: true, vertical: false)
             Button(intent: ChangeWidgetMonthIntent(delta: 1)) {
                 Image(systemName: "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
@@ -298,17 +300,10 @@ struct ShiftWidgetView: View {
         let weekday = cal.component(.weekday, from: base)
         let weekStart = cal.date(byAdding: .day, value: -(weekday - 1), to: base) ?? base
         let days = (0..<14).compactMap { cal.date(byAdding: .day, value: $0, to: weekStart) }
-        let shift = ShiftEngine.shift(on: today, config: config)
         return VStack(spacing: 4) {
             HStack {
                 monthSwitcher(font: .subheadline.bold())
                 Spacer()
-                if let s = shift {
-                    HStack(spacing: 4) {
-                        Circle().fill(s.color).frame(width: 8, height: 8)
-                        Text("今天 \(s.name)").font(.caption.bold())
-                    }
-                }
             }
             weekdayRow(fontSize: 10)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7),
@@ -326,27 +321,14 @@ struct ShiftWidgetView: View {
     // MARK: 大号：整月日历（标题行 ‹ › 切换年月，「今」回本月）
     private func largeView(_ config: ShiftConfig) -> some View {
         let cal = Calendar.current
-        let today = cal.startOfDay(for: entry.date)
         let first = entry.displayMonth
         let weekday = cal.component(.weekday, from: first)
         let start = cal.date(byAdding: .day, value: -(weekday - 1), to: first) ?? first
         let days = (0..<42).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
-        let shift = ShiftEngine.shift(on: today, config: config)
         return VStack(spacing: 3) {
             HStack {
                 monthSwitcher(font: .headline)
                 Spacer()
-                if let s = shift {
-                    HStack(spacing: 4) {
-                        Circle().fill(s.color).frame(width: 8, height: 8)
-                        Text("今天 \(s.name)").font(.caption.bold())
-                        if s.alarmEnabled {
-                            Text(s.alarmText).font(.caption).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(s.color.opacity(0.14)).clipShape(Capsule())
-                }
             }
             weekdayRow(fontSize: 11)
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 2), count: 7),
