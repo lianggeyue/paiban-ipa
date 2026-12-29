@@ -48,6 +48,11 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.wangpeng.paiban
+          - group.9507a057eae91393.1
+          - group.9507a057eae91393.2
+          - group.9507a057eae91393.3
+          - group.9507a057eae91393.4
+          - group.9507a057eae91393.5
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.wangpeng.paiban
     settings:
@@ -107,8 +112,8 @@ targets:
           echo "=== ICON CHECK: loose icons in .app ==="
           ls -l "$APP" | grep -i -E "icon|Assets.car" || echo "NO ICON FILES FOUND"
           echo "=== APP GROUP CHECK: entitlements files ==="
-          grep -A2 application-groups "$SRCROOT/Entitlements/Paiban.entitlements" || echo "NO APP GROUP ENTITLEMENT"
-          grep -A2 application-groups "$SRCROOT/Entitlements/PaibanWidget.entitlements" || echo "NO WIDGET APP GROUP ENTITLEMENT"
+          grep -A8 application-groups "$SRCROOT/Entitlements/Paiban.entitlements" || echo "NO APP GROUP ENTITLEMENT"
+          grep -A8 application-groups "$SRCROOT/Entitlements/PaibanWidget.entitlements" || echo "NO WIDGET APP GROUP ENTITLEMENT"
           echo "=== KEYCHAIN CHECK: keychain-access-groups ==="
           grep -A2 keychain-access-groups "$SRCROOT/Entitlements/Paiban.entitlements" || echo "NO KEYCHAIN GROUP ENTITLEMENT"
           grep -A2 keychain-access-groups "$SRCROOT/Entitlements/PaibanWidget.entitlements" || echo "NO WIDGET KEYCHAIN GROUP ENTITLEMENT"
@@ -140,6 +145,11 @@ targets:
       properties:
         com.apple.security.application-groups:
           - group.com.wangpeng.paiban
+          - group.9507a057eae91393.1
+          - group.9507a057eae91393.2
+          - group.9507a057eae91393.3
+          - group.9507a057eae91393.4
+          - group.9507a057eae91393.5
         keychain-access-groups:
           - $(AppIdentifierPrefix)com.wangpeng.paiban
     settings:

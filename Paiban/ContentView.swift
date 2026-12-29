@@ -522,20 +522,24 @@ struct MineTab: View {
         }
     }
 
-    /// 小组件同步自检：两条共享通道哪条通了
+    /// 小组件同步自检：哪几个应用组可用、钥匙串是否通
     private var syncStatusView: some View {
         let status = SharedStore.syncStatus
+        let ok = !status.groups.isEmpty || status.keychain
+        let groupsText = status.groups.isEmpty
+            ? "无可用组"
+            : status.groups.map { SharedStore.shortName($0) }.joined(separator: "、")
         return VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
-                Image(systemName: status.appGroup || status.keychain
+                Image(systemName: ok
                       ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
-                    .foregroundStyle(status.appGroup || status.keychain ? .green : .orange)
-                Text(status.appGroup || status.keychain
+                    .foregroundStyle(ok ? .green : .orange)
+                Text(ok
                      ? "小组件可免设置直接显示排班"
                      : "小组件读不到方案，需长按编辑小组件手填周期")
                     .font(.subheadline)
             }
-            Text("App Groups：\(status.appGroup ? "可用" : "不可用")　钥匙串共享：\(status.keychain ? "已同步" : "未同步")")
+            Text("应用组：\(groupsText)　钥匙串共享：\(status.keychain ? "已同步" : "未同步")")
                 .font(.caption).foregroundStyle(.secondary)
         }
     }

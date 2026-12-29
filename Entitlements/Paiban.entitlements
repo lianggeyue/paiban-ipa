@@ -5,6 +5,11 @@
 	<key>com.apple.security.application-groups</key>
 	<array>
 		<string>group.com.wangpeng.paiban</string>
+		<string>group.9507a057eae91393.1</string>
+		<string>group.9507a057eae91393.2</string>
+		<string>group.9507a057eae91393.3</string>
+		<string>group.9507a057eae91393.4</string>
+		<string>group.9507a057eae91393.5</string>
 	</array>
 	<key>keychain-access-groups</key>
 	<array>

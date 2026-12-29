@@ -121,17 +121,33 @@ enum ChineseDate {
     }
 }
 
-// MARK: - App Groups 共享（小组件读默认方案）
+// MARK: - App Groups 共享（小组件读默认方案，多组并存兼容两种签名）
+//
+// entitlements 同时声明 6 个组：免费 ID 用的 group.com.wangpeng.paiban，
+// 以及付费证书描述文件预设的 group.9507a057eae91393.1~.5。
+// 哪种证书签名，签名工具就只保留描述文件里有的组；应用把方案写入
+// 每一个可用的共享容器，小组件依次读每个容器，读到即用，两种签名都免设置。
 
 enum SharedStore {
-    static let appGroup = "group.com.wangpeng.paiban"
+    static let appGroups = ["group.com.wangpeng.paiban",
+                            "group.9507a057eae91393.1",
+                            "group.9507a057eae91393.2",
+                            "group.9507a057eae91393.3",
+                            "group.9507a057eae91393.4",
+                            "group.9507a057eae91393.5"]
     static let plansKey = "shiftPlans.v4"
-    /// 签名证书不含 App Group 时返回 nil 或独立容器，小组件读不到数据
-    static var suite: UserDefaults? { UserDefaults(suiteName: appGroup) }
-    /// App Groups 是否真的可用（签名带上该组时才有共享容器）
-    static var appGroupAvailable: Bool {
-        FileManager.default
-            .containerURL(forSecurityApplicationGroupIdentifier: appGroup) != nil
+    /// 签名真正带上的组（有共享容器才算可用）
+    static var availableGroups: [String] {
+        appGroups.filter {
+            FileManager.default
+                .containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
+        }
+    }
+    /// 组的中文短名（自检显示用）
+    static func shortName(_ group: String) -> String {
+        if group == "group.com.wangpeng.paiban" { return "免费组" }
+        if let n = group.split(separator: ".").last { return "证书组\(n)" }
+        return group
     }
     private static func decode(_ data: Data?) -> [ShiftPlan]? {
         guard let data,
@@ -139,22 +155,36 @@ enum SharedStore {
               !plans.isEmpty else { return nil }
         return plans
     }
-    /// 应用内读取：App Groups > 本地 > 钥匙串（恢复）
+    /// 依次读每个可用容器，读到方案即返回
+    private static func plansFromGroups() -> [ShiftPlan]? {
+        for group in availableGroups {
+            if let plans = decode(UserDefaults(suiteName: group)?.data(forKey: plansKey)) {
+                return plans
+            }
+        }
+        return nil
+    }
+    /// 把方案写入每一个可用的共享容器
+    static func writeToGroups(_ data: Data) {
+        for group in availableGroups {
+            UserDefaults(suiteName: group)?.set(data, forKey: plansKey)
+        }
+    }
+    /// 应用内读取：App Groups（任一组）> 本地 > 钥匙串（恢复）
     static func loadPlans() -> [ShiftPlan]? {
-        decode(suite?.data(forKey: plansKey))
+        plansFromGroups()
             ?? decode(UserDefaults.standard.data(forKey: plansKey))
             ?? decode(KeychainStore.read())
     }
-    /// 小组件读取顺序：App Groups > 钥匙串 > 手填参数（手填在小组件侧处理）
+    /// 小组件读取顺序：App Groups（任一组）> 钥匙串 > 手填参数（手填在小组件侧处理）
     static func defaultConfig() -> ShiftConfig? {
-        let plans = decode(suite?.data(forKey: plansKey))
-            ?? decode(KeychainStore.read())
+        let plans = plansFromGroups() ?? decode(KeychainStore.read())
         guard let plans else { return nil }
         return (plans.first { $0.isDefault } ?? plans.first)?.config
     }
-    /// 小组件同步自检：两条通道各自是否通
-    static var syncStatus: (appGroup: Bool, keychain: Bool) {
-        (appGroupAvailable, decode(KeychainStore.read()) != nil)
+    /// 小组件同步自检：哪几个组可用、钥匙串是否通
+    static var syncStatus: (groups: [String], keychain: Bool) {
+        (availableGroups, decode(KeychainStore.read()) != nil)
     }
 }
 
@@ -281,7 +311,7 @@ final class ShiftStore: ObservableObject {
     private func save() {
         if let data = try? JSONEncoder().encode(plans) {
             UserDefaults.standard.set(data, forKey: key)
-            SharedStore.suite?.set(data, forKey: SharedStore.plansKey)
+            SharedStore.writeToGroups(data)
             // 第二通道：钥匙串共同访问组（失败静默，状态在「我的」页自检里看）
             if plans.isEmpty { KeychainStore.delete() }
             else { KeychainStore.write(data) }
