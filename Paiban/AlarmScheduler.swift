@@ -43,31 +43,84 @@ final class AlarmScheduler: ObservableObject {
         return f.string(from: date)
     }
 
+    /// 系统里本应用名下的全部闹钟 ID（不依赖本地记录）。
+    /// 卸载重装后 UserDefaults 里的 ID 记录会丢，但系统闹钟还在，
+    /// 只按本地记录取消就会漏掉这种残留闹钟，所以必须查系统清单。
+    private func systemAlarmIDs() -> Set<UUID> {
+        Set(((try? AlarmManager.shared.alarms) ?? []).map { $0.id })
+    }
+
+    /// 取消本应用在系统里的全部闹钟（含本地已无记录的残留），返回取消个数。
+    @discardableResult
+    private func cancelAllSystemAlarms() -> Int {
+        let stored = Set((UserDefaults.standard.stringArray(forKey: idsKey) ?? [])
+            .compactMap { UUID(uuidString: $0) })
+        let all = stored.union(systemAlarmIDs())
+        for id in all { try? AlarmManager.shared.cancel(id: id) }
+        let defaults = UserDefaults.standard
+        defaults.set([String](), forKey: idsKey)
+        defaults.removeObject(forKey: fingerprintKey)
+        defaults.removeObject(forKey: coverageKey)
+        defaults.removeObject(forKey: nextFireKey)
+        defaults.set(0, forKey: countKey)
+        scheduledCount = 0
+        return all.count
+    }
+
+    /// 手动清除全部系统闹钟（闹钟页按钮）：先要权限，否则查不到系统清单。
+    func clearAllAlarms() async {
+        do {
+            let state = try await AlarmManager.shared.requestAuthorization()
+            guard state == .authorized else {
+                status = "没拿到闹钟权限，清不了：去 设置→应用→倒班日历 打开「闹钟」再回来清"
+                return
+            }
+        } catch {
+            status = "请求闹钟权限失败，请重新打开应用再试"
+            return
+        }
+        let cleared = cancelAllSystemAlarms()
+        status = cleared > 0
+            ? "已清除系统里全部 \(cleared) 个闹钟（含以前残留的），不会再响"
+            : "系统里没有本应用的闹钟，无需清除"
+    }
+
     func reschedule(config: ShiftConfig, alarmsOn: Bool = true,
                     daysAhead: Int = AlarmScheduler.horizonDays) async {
         BackgroundRefresh.schedule()
         if !alarmsOn {
-            let old = UserDefaults.standard.stringArray(forKey: idsKey) ?? []
-            for s in old { if let id = UUID(uuidString: s) { try? AlarmManager.shared.cancel(id: id) } }
-            UserDefaults.standard.set([String](), forKey: idsKey)
-            UserDefaults.standard.removeObject(forKey: fingerprintKey)
-            UserDefaults.standard.removeObject(forKey: coverageKey)
-            scheduledCount = 0
-            status = "倒班闹钟已关闭，不排闹钟（在「我的→自定义排班」里开启）"
+            let cleared = cancelAllSystemAlarms()
+            status = cleared > 0
+                ? "倒班闹钟已关闭，已清除系统里 \(cleared) 个闹钟"
+                : "倒班闹钟已关闭，不排闹钟（在「我的→自定义排班」里开启）"
             return
         }
         guard config.isConfigured else {
-            status = "还没有设置班次和周期，先到「我的」里添加"
+            // 没方案时也要撤干净：删掉最后一个方案、或卸载重装后，
+            // 系统里的旧闹钟不会自己消失，不清就会半夜照响。
+            // 先要权限才能查到系统清单里的残留闹钟。
+            if (try? await AlarmManager.shared.requestAuthorization()) == .authorized {
+                let cleared = cancelAllSystemAlarms()
+                status = cleared > 0
+                    ? "已清除以前残留的 \(cleared) 个系统闹钟。还没有设置班次和周期，先到「我的」里添加"
+                    : "还没有设置班次和周期，先到「我的」里添加"
+            } else {
+                status = "还没有设置班次和周期，先到「我的」里添加"
+            }
             return
         }
 
         // 配置没变且覆盖还很充足：不全量重排，直接报现有覆盖
         let fp = fingerprint(config: config, alarmsOn: alarmsOn)
         let defaults = UserDefaults.standard
+        let storedIDs = Set((defaults.stringArray(forKey: idsKey) ?? [])
+            .compactMap { UUID(uuidString: $0) })
         if defaults.string(forKey: fingerprintKey) == fp,
            let coverage = defaults.object(forKey: coverageKey) as? Date,
            coverage > Date().addingTimeInterval(Double(Self.keepIfCoveredDays) * 86400),
-           !(defaults.stringArray(forKey: idsKey) ?? []).isEmpty {
+           !storedIDs.isEmpty,
+           // 系统里有本地没记录的残留闹钟时不能跳过，必须全量重排清掉
+           systemAlarmIDs().isSubset(of: storedIDs) {
             scheduledCount = defaults.integer(forKey: countKey)
             if let next = defaults.object(forKey: nextFireKey) as? Date, next > Date() {
                 let f = DateFormatter(); f.locale = Locale(identifier: "zh_CN")
@@ -90,8 +143,8 @@ final class AlarmScheduler: ObservableObject {
             status = "请求闹钟权限失败，请重新打开应用再试"
             return
         }
-        let old = defaults.stringArray(forKey: idsKey) ?? []
-        for s in old { if let id = UUID(uuidString: s) { try? manager.cancel(id: id) } }
+        // 全量重排前把系统里本应用的闹钟全撤掉（含本地无记录的残留）
+        cancelAllSystemAlarms()
 
         // 先算出全部候选闹钟并按响铃时间排序，排的时候从近到远，
         // 万一撞系统上限，保住最近的闹钟，远的等下次续排补上。

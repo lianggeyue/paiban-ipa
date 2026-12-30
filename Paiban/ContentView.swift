@@ -483,7 +483,15 @@ struct AlarmTab: View {
         NavigationStack {
             Group {
                 if store.config.shifts.isEmpty {
-                    EmptyGuide()
+                    VStack(spacing: 16) {
+                        EmptyGuide()
+                        Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center).padding(.horizontal, 32)
+                        Button("清除全部系统闹钟", role: .destructive) {
+                            Task { await scheduler.clearAllAlarms() }
+                        }
+                        .buttonStyle(.bordered)
+                    }
                 } else {
                     List {
                         Section("班次闹钟") {
@@ -512,6 +520,9 @@ struct AlarmTab: View {
                             Text(scheduler.status).font(.footnote).foregroundStyle(.secondary)
                             Text("闹钟一次排足约半年，打开应用或系统后台刷新时会自动往后续排，不用手动操作。改了时间或开关也会自动更新。")
                                 .font(.footnote).foregroundStyle(.secondary)
+                            Button("清除全部系统闹钟", role: .destructive) {
+                                Task { await scheduler.clearAllAlarms() }
+                            }
                         }
                     }
                 }
