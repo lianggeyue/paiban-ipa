@@ -249,6 +249,9 @@ struct CalendarTab: View {
     @State private var monthOffset = 0
     @State private var selected = Calendar.current.startOfDay(for: Date())
     @State private var noteDraft = ""
+    @State private var showYearMonthPicker = false
+    @State private var pickYear = Calendar.current.component(.year, from: Date())
+    @State private var pickMonth = Calendar.current.component(.month, from: Date())
 
     private var monthDate: Date {
         Calendar.current.date(byAdding: .month, value: monthOffset,
@@ -265,6 +268,7 @@ struct CalendarTab: View {
                     if store.config.isConfigured { detailCard } else { EmptyGuide() }
                 }
             }
+            .sheet(isPresented: $showYearMonthPicker) { yearMonthPicker }
             .navigationTitle("倒班日历")
             .navigationBarTitleDisplayMode(.inline)
             .toolbarBackground(brandBlue, for: .navigationBar)
@@ -305,7 +309,19 @@ struct CalendarTab: View {
         HStack {
             Button { monthOffset -= 1 } label: { Image(systemName: "chevron.left") }
             Spacer()
-            Text(ChineseDate.yearMonth(monthDate)).font(.headline)
+            Button {
+                let cal = Calendar.current
+                let todayYear = cal.component(.year, from: Date())
+                pickYear = min(max(cal.component(.year, from: monthDate), todayYear - 10), todayYear + 10)
+                pickMonth = cal.component(.month, from: monthDate)
+                showYearMonthPicker = true
+            } label: {
+                HStack(spacing: 4) {
+                    Text(ChineseDate.yearMonth(monthDate)).font(.headline)
+                    Image(systemName: "chevron.down").font(.caption.bold())
+                }
+            }
+            .accessibilityLabel("选择年份和月份")
             Spacer()
             Button { monthOffset += 1 } label: { Image(systemName: "chevron.right") }
             if monthOffset != 0 {
@@ -315,6 +331,51 @@ struct CalendarTab: View {
         }
         .foregroundStyle(.white).padding(.horizontal).padding(.vertical, 10)
         .background(brandBlue)
+    }
+
+    private var yearMonthPicker: some View {
+        let todayYear = Calendar.current.component(.year, from: Date())
+        return NavigationStack {
+            HStack(spacing: 0) {
+                Picker("年份", selection: $pickYear) {
+                    ForEach((todayYear - 10)...(todayYear + 10), id: \.self) { y in
+                        Text("\(y)年").tag(y)
+                    }
+                }
+                .pickerStyle(.wheel)
+                Picker("月份", selection: $pickMonth) {
+                    ForEach(1...12, id: \.self) { m in
+                        Text("\(m)月").tag(m)
+                    }
+                }
+                .pickerStyle(.wheel)
+            }
+            .navigationTitle("选择年月")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("取消") { showYearMonthPicker = false }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("确定") {
+                        let cal = Calendar.current
+                        let now = Date()
+                        monthOffset = (pickYear - cal.component(.year, from: now)) * 12
+                            + (pickMonth - cal.component(.month, from: now))
+                        // 选中日跟到目标月（同号日期，超出当月天数则取月末）
+                        let day = cal.component(.day, from: selected)
+                        if let first = cal.date(from: DateComponents(year: pickYear, month: pickMonth, day: 1)),
+                           let days = cal.range(of: .day, in: .month, for: first),
+                           let target = cal.date(from: DateComponents(year: pickYear, month: pickMonth,
+                                                                       day: min(day, days.count))) {
+                            selected = cal.startOfDay(for: target)
+                        }
+                        showYearMonthPicker = false
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
     }
 
     private var weekdayRow: some View {
